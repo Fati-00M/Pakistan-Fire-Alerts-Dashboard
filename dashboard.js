@@ -48,6 +48,20 @@ document.addEventListener("DOMContentLoaded", () => {
     const years = [...new Set(data.map(d => parseInt(d[2].substring(0, 4))))].sort((a,b)=>a-b);
     const confidences = ["h", "n", "l"];
 
+    // Build Province-to-Districts Map
+    const provinceToDistricts = {};
+    data.forEach(d => {
+        const prov = d[8];
+        const dist = d[9];
+        if (!provinceToDistricts[prov]) {
+            provinceToDistricts[prov] = new Set();
+        }
+        provinceToDistricts[prov].add(dist);
+    });
+    for (const prov in provinceToDistricts) {
+        provinceToDistricts[prov] = [...provinceToDistricts[prov]].sort();
+    }
+
     // Initialize DOM Filter Elements
     initFilterDom();
     
@@ -74,39 +88,40 @@ document.addEventListener("DOMContentLoaded", () => {
     // --- FUNCTIONS ---
 
     function initFilterDom() {
-        // Render Year checkboxes
+        // Render Year toggles (pill labels)
         const yearGroup = document.getElementById("filter-years");
         yearGroup.innerHTML = '';
         years.forEach(yr => {
             const label = document.createElement("label");
-            label.className = "checkbox-label checked";
+            label.className = "pill-label checked";
             label.innerHTML = `<input type="checkbox" value="${yr}" checked> ${yr}`;
             yearGroup.appendChild(label);
             
-            // Add change listener to toggle class
             label.querySelector("input").addEventListener("change", (e) => {
                 if (e.target.checked) label.classList.add("checked");
                 else label.classList.remove("checked");
             });
         });
 
-        // Render Province checkboxes
+        // Render Province toggles (pill labels)
         const provGroup = document.getElementById("filter-provinces");
         provGroup.innerHTML = '';
         provinces.forEach(prov => {
             const label = document.createElement("label");
-            label.className = "checkbox-label checked";
-            label.innerHTML = `<input type="checkbox" value="${prov}" checked> ${prov}`;
+            label.className = "pill-label checked";
+            label.innerHTML = `<input type="checkbox" name="province" value="${prov}" checked> ${prov}`;
             provGroup.appendChild(label);
             
-            // Add change listener to toggle class
             label.querySelector("input").addEventListener("change", (e) => {
                 if (e.target.checked) label.classList.add("checked");
                 else label.classList.remove("checked");
+                
+                // Dynamically update district list based on selected provinces
+                updateDistrictList();
             });
         });
 
-        // Confidence checkboxes event listeners
+        // Confidence toggles (pill labels) event listeners
         document.querySelectorAll("#filter-confidence input").forEach(input => {
             const label = input.closest("label");
             if (input.checked) label.classList.add("checked");
@@ -116,6 +131,97 @@ document.addEventListener("DOMContentLoaded", () => {
                 else label.classList.remove("checked");
             });
         });
+
+        // District Searchable Dropdown Interactions
+        const dropdownBtn = document.getElementById("district-dropdown-btn");
+        const dropdownContent = document.getElementById("district-dropdown-content");
+        const districtSearch = document.getElementById("district-search");
+
+        dropdownBtn.addEventListener("click", (e) => {
+            e.stopPropagation();
+            dropdownContent.classList.toggle("show");
+        });
+
+        // Close dropdown when clicking outside
+        document.addEventListener("click", (e) => {
+            if (!dropdownContent.contains(e.target) && e.target !== dropdownBtn) {
+                dropdownContent.classList.remove("show");
+            }
+        });
+
+        // Search filtering logic
+        districtSearch.addEventListener("input", (e) => {
+            const query = e.target.value.toLowerCase();
+            const items = document.querySelectorAll("#filter-districts .dropdown-item");
+            items.forEach(item => {
+                const text = item.textContent.toLowerCase();
+                if (text.includes(query)) {
+                    item.style.display = 'flex';
+                } else {
+                    item.style.display = 'none';
+                }
+            });
+        });
+    }
+
+    // Update list of districts dynamically based on selected provinces
+    function updateDistrictList() {
+        const selectedProvinces = Array.from(document.querySelectorAll("#filter-provinces input:checked")).map(i => i.value);
+        const districtGroup = document.getElementById("filter-districts");
+        const dropdownBtn = document.getElementById("district-dropdown-btn");
+        
+        // Save currently checked districts to restore them
+        const checkedDistricts = new Set(Array.from(document.querySelectorAll("#filter-districts input:checked")).map(i => i.value));
+        const wasEmptyBefore = document.querySelectorAll("#filter-districts input").length === 0;
+
+        districtGroup.innerHTML = '';
+        
+        let activeDistricts = [];
+        selectedProvinces.forEach(p => {
+            if (provinceToDistricts[p]) {
+                activeDistricts = activeDistricts.concat(provinceToDistricts[p]);
+            }
+        });
+        activeDistricts.sort();
+
+        if (activeDistricts.length === 0) {
+            districtGroup.innerHTML = `<div style="padding: 0.5rem; color: var(--text-muted); font-size: 0.75rem; text-align: center;">Select a province to load districts</div>`;
+            dropdownBtn.querySelector("span").innerText = "No Districts Available";
+            return;
+        }
+
+        activeDistricts.forEach(dist => {
+            const label = document.createElement("label");
+            label.className = "dropdown-item";
+            
+            // Check if it was previously checked, or if this is the first load, default to checked
+            const isChecked = wasEmptyBefore || checkedDistricts.has(dist);
+            
+            label.innerHTML = `<input type="checkbox" value="${dist}" ${isChecked ? 'checked' : ''}> ${dist}`;
+            districtGroup.appendChild(label);
+            
+            label.querySelector("input").addEventListener("change", () => {
+                updateDistrictButtonLabel();
+            });
+        });
+
+        // Clear search box on update
+        document.getElementById("district-search").value = '';
+        updateDistrictButtonLabel();
+    }
+
+    function updateDistrictButtonLabel() {
+        const total = document.querySelectorAll("#filter-districts input").length;
+        const selected = document.querySelectorAll("#filter-districts input:checked").length;
+        const dropdownBtn = document.getElementById("district-dropdown-btn");
+
+        if (selected === 0) {
+            dropdownBtn.querySelector("span").innerText = "No Districts Selected";
+        } else if (selected === total) {
+            dropdownBtn.querySelector("span").innerText = "All Districts";
+        } else {
+            dropdownBtn.querySelector("span").innerText = `${selected} Districts Selected`;
+        }
     }
 
     function getFilterReferences() {
@@ -123,6 +229,7 @@ document.addEventListener("DOMContentLoaded", () => {
             yearsContainer: document.getElementById("filter-years"),
             provincesContainer: document.getElementById("filter-provinces"),
             confidenceContainer: document.getElementById("filter-confidence"),
+            districtsContainer: document.getElementById("filter-districts"),
             
             frpMinSlider: document.getElementById("frp-min"),
             frpMaxSlider: document.getElementById("frp-max"),
@@ -161,6 +268,9 @@ document.addEventListener("DOMContentLoaded", () => {
             i.closest("label").classList.add("checked");
         });
 
+        // Reload districts and check them all
+        updateDistrictList();
+        
         // Sync FRP range
         syncSliderAndNumber(filterRefs.frpMinSlider, filterRefs.frpMinNum, 0);
         syncSliderAndNumber(filterRefs.frpMaxSlider, filterRefs.frpMaxNum, 250);
@@ -211,7 +321,6 @@ document.addEventListener("DOMContentLoaded", () => {
 
     // Initialize Map
     function initMap() {
-        // Center of Pakistan approx
         map = L.map("map-container", {
             center: [30.3753, 69.3451],
             zoom: 5.5,
@@ -244,10 +353,8 @@ document.addEventListener("DOMContentLoaded", () => {
             }
         });
 
-        // Add layer to map
         map.addLayer(markerCluster);
         
-        // Wire up map mode togglers
         const toggleCluster = document.getElementById("toggle-cluster");
         const toggleHeat = document.getElementById("toggle-heat");
 
@@ -272,7 +379,7 @@ document.addEventListener("DOMContentLoaded", () => {
         });
     }
 
-    // Initialize Charts using Chart.js
+    // Initialize Charts
     function initCharts() {
         // Trend Chart
         const ctxTrend = document.getElementById("trendChart").getContext("2d");
@@ -386,7 +493,7 @@ document.addEventListener("DOMContentLoaded", () => {
                         callbacks: {
                             label: function(context) {
                                 const p = context.raw;
-                                return `Bright: ${p.x.toFixed(1)} K | FRP: ${p.y.toFixed(1)} MW | ${p.prov} (${p.date})`;
+                                return `Bright: ${p.x.toFixed(1)} K | FRP: ${p.y.toFixed(1)} MW | ${p.dist}, ${p.prov} (${p.date})`;
                             }
                         }
                     }
@@ -409,10 +516,12 @@ document.addEventListener("DOMContentLoaded", () => {
 
     // Apply Filter Logic
     function applyFilters() {
-        // Collect active checkbox values
         const selectedYears = Array.from(filterRefs.yearsContainer.querySelectorAll("input:checked")).map(i => parseInt(i.value));
         const selectedProvinces = Array.from(filterRefs.provincesContainer.querySelectorAll("input:checked")).map(i => i.value);
         const selectedConfidence = Array.from(filterRefs.confidenceContainer.querySelectorAll("input:checked")).map(i => i.value);
+        
+        // Districts checked
+        const selectedDistricts = Array.from(document.querySelectorAll("#filter-districts input:checked")).map(i => i.value);
 
         // Ranges
         const frpMin = parseFloat(filterRefs.frpMinSlider.value);
@@ -427,20 +536,23 @@ document.addEventListener("DOMContentLoaded", () => {
         const scanMin = parseFloat(filterRefs.scanMinSlider.value);
         const scanMax = parseFloat(filterRefs.scanMaxSlider.value);
 
-        // Core filter loop
+        // Filter loop
         filteredData = data.filter(d => {
             const yr = parseInt(d[2].substring(0, 4));
             const prov = d[8];
+            const dist = d[9];
             const conf = d[6];
             const brightness = d[3];
             const t31 = d[4];
             const frp = d[5];
             const scan = d[7];
 
-            // Condition checks
             if (!selectedYears.includes(yr)) return false;
             if (!selectedProvinces.includes(prov)) return false;
             if (!selectedConfidence.includes(conf)) return false;
+            
+            // District check: only allow if it's in the checked districts list
+            if (!selectedDistricts.includes(dist)) return false;
             
             if (frp < frpMin || frp > frpMax) return false;
             if (brightness < brightMin || brightness > brightMax) return false;
@@ -471,7 +583,6 @@ document.addEventListener("DOMContentLoaded", () => {
             return;
         }
 
-        // Calculate values
         let maxFrp = 0.0;
         let sumBright = 0.0;
         const provCounts = {};
@@ -488,7 +599,6 @@ document.addEventListener("DOMContentLoaded", () => {
 
         const avgBright = sumBright / count;
         
-        // Top Province
         let topProv = "N/A";
         let topCount = 0;
         for (const prov in provCounts) {
@@ -510,7 +620,6 @@ document.addEventListener("DOMContentLoaded", () => {
             
             const markers = [];
             filteredData.forEach(d => {
-                // Circle marker options colored by FRP intensity
                 const frp = d[5];
                 let color = '#ffb700'; // low
                 if (frp > 15) color = '#ff3e3e'; // extreme
@@ -531,9 +640,6 @@ document.addEventListener("DOMContentLoaded", () => {
             
             markerCluster.addLayers(markers);
         } else {
-            // Heatmap mode
-            // Heatpoint: [lat, lon, intensity]
-            // We scale intensity by FRP
             const heatPoints = filteredData.map(d => [d[0], d[1], Math.min(d[5] / 10, 1.0)]);
             heatLayer.setLatLngs(heatPoints);
         }
@@ -546,6 +652,7 @@ document.addEventListener("DOMContentLoaded", () => {
         return `
             <div class="popup-details">
                 <div class="popup-title">Fire Alert Details</div>
+                <div class="popup-row"><span class="popup-label">District:</span><span class="popup-value">${d[9]}</span></div>
                 <div class="popup-row"><span class="popup-label">Province:</span><span class="popup-value">${d[8]}</span></div>
                 <div class="popup-row"><span class="popup-label">Date:</span><span class="popup-value">${d[2]}</span></div>
                 <div class="popup-row"><span class="popup-label">Coordinates:</span><span class="popup-value">${d[0].toFixed(4)}, ${d[1].toFixed(4)}</span></div>
@@ -584,14 +691,13 @@ document.addEventListener("DOMContentLoaded", () => {
         provinceChart.data.datasets[0].data = provinces.map(p => provCounts[p]);
         provinceChart.update();
 
-        // 3. Scatter Chart (sampled up to 500 points for responsiveness)
+        // 3. Scatter Chart
         const sampleSize = Math.min(filteredData.length, 500);
         let samplePoints = [];
         
         if (filteredData.length <= 500) {
             samplePoints = filteredData;
         } else {
-            // Take step sample
             const step = Math.floor(filteredData.length / sampleSize);
             for (let i = 0; i < sampleSize; i++) {
                 samplePoints.push(filteredData[i * step]);
@@ -599,9 +705,10 @@ document.addEventListener("DOMContentLoaded", () => {
         }
 
         const scatterPoints = samplePoints.map(d => ({
-            x: d[3], // brightness
-            y: d[5], // frp
+            x: d[3],
+            y: d[5],
             prov: d[8],
+            dist: d[9],
             date: d[2]
         }));
         
@@ -621,14 +728,13 @@ document.addEventListener("DOMContentLoaded", () => {
         const start = (currentPage - 1) * rowsPerPage;
         const end = Math.min(start + rowsPerPage, count);
         
-        // Update pagination buttons state
         prevBtn.disabled = currentPage === 1;
         nextBtn.disabled = currentPage === totalPages;
         
         pageInfo.innerText = `Page ${currentPage} of ${totalPages} (Showing ${count > 0 ? start + 1 : 0}-${end} of ${count})`;
 
         if (count === 0) {
-            tableBody.innerHTML = `<tr><td colspan="6" style="text-align: center; color: var(--text-muted);">No records match the current filter selection.</td></tr>`;
+            tableBody.innerHTML = `<tr><td colspan="7" style="text-align: center; color: var(--text-muted);">No records match the current filter selection.</td></tr>`;
             return;
         }
 
@@ -641,6 +747,7 @@ document.addEventListener("DOMContentLoaded", () => {
             tr.innerHTML = `
                 <td>${d[2]}</td>
                 <td><strong>${d[8]}</strong></td>
+                <td>${d[9]}</td>
                 <td>${d[5].toFixed(2)} MW</td>
                 <td>${d[3].toFixed(1)} K</td>
                 <td>${d[4].toFixed(1)} K</td>
@@ -697,13 +804,9 @@ document.addEventListener("DOMContentLoaded", () => {
         }
 
         let csvContent = "data:text/csv;charset=utf-8,";
-        
-        // Add header
         csvContent += keys.join(",") + "\n";
         
-        // Add rows
         filteredData.forEach(row => {
-            // Join array items
             csvContent += row.map(val => {
                 if (typeof val === 'string' && val.includes(',')) {
                     return `"${val}"`;
@@ -716,7 +819,6 @@ document.addEventListener("DOMContentLoaded", () => {
         const link = document.createElement("a");
         link.setAttribute("href", encodedUri);
         
-        // Filename with timestamp
         const timestamp = new Date().toISOString().substring(0, 10);
         link.setAttribute("download", `pakistan_fire_alerts_filtered_${timestamp}.csv`);
         document.body.appendChild(link);

@@ -43,7 +43,7 @@
                     <span>Year Filter</span>
                     <i class="fa-solid fa-calendar-days"></i>
                 </div>
-                <div class="checkbox-group" id="filter-years">
+                <div class="toggle-pills" id="filter-years">
                     <!-- Years rendered by JS -->
                 </div>
             </div>
@@ -53,8 +53,29 @@
                     <span>Location (Province)</span>
                     <i class="fa-solid fa-map-location-dot"></i>
                 </div>
-                <div class="checkbox-group single-column" id="filter-provinces">
+                <div class="toggle-pills" id="filter-provinces">
                     <!-- Provinces rendered by JS -->
+                </div>
+            </div>
+
+            <div class="filter-section">
+                <div class="filter-title">
+                    <span>District Options</span>
+                    <i class="fa-solid fa-tree-city"></i>
+                </div>
+                <div class="dropdown-container">
+                    <button class="dropdown-btn" id="district-dropdown-btn">
+                        <span>All Districts</span>
+                        <i class="fa-solid fa-chevron-down"></i>
+                    </button>
+                    <div class="dropdown-content" id="district-dropdown-content">
+                        <div class="dropdown-search-wrapper">
+                            <input type="text" id="district-search" class="dropdown-search" placeholder="Search districts...">
+                        </div>
+                        <div class="dropdown-items" id="filter-districts">
+                            <!-- Districts rendered by JS -->
+                        </div>
+                    </div>
                 </div>
             </div>
 
@@ -63,10 +84,10 @@
                     <span>Confidence Level</span>
                     <i class="fa-solid fa-shield-halved"></i>
                 </div>
-                <div class="checkbox-group single-column" id="filter-confidence">
-                    <label class="checkbox-label"><input type="checkbox" value="h" checked> High (Saturated)</label>
-                    <label class="checkbox-label"><input type="checkbox" value="n" checked> Nominal (Moderate)</label>
-                    <label class="checkbox-label"><input type="checkbox" value="l" checked> Low (Unconfirmed)</label>
+                <div class="toggle-pills" id="filter-confidence">
+                    <label class="pill-label checked"><input type="checkbox" value="h" checked> High</label>
+                    <label class="pill-label checked"><input type="checkbox" value="n" checked> Nominal</label>
+                    <label class="pill-label checked"><input type="checkbox" value="l" checked> Low</label>
                 </div>
             </div>
 
@@ -267,6 +288,7 @@
                                     <tr>
                                         <th>Date</th>
                                         <th>Province</th>
+                                        <th>District</th>
                                         <th>FRP (Intensity)</th>
                                         <th>Brightness</th>
                                         <th>Bright T31</th>
