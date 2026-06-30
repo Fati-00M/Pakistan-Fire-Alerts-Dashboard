@@ -1,749 +1,889 @@
-// Pakistan Fire Alerts Dashboard Logic
-document.addEventListener("DOMContentLoaded", () => {
-    // Check if data is loaded
+/**
+ * Pakistan Fire Alerts Dashboard — Application Logic
+ * Powered by ApexCharts & Leaflet.js
+ * Redesigned to match CanopyGuard Deforestation Dashboard patterns
+ */
+
+// --- State Management ---
+let state = {
+    filters: {
+        province: 'all',
+        district: 'all',
+        yearStart: 2018,
+        yearEnd: 2026,
+        confidence: ['h', 'n', 'l'],
+        minFrp: 0,
+        minBrightness: 290
+    },
+    sorting: {
+        column: 'date',
+        direction: 'desc'
+    },
+    searchQuery: '',
+    pagination: {
+        currentPage: 1,
+        pageSize: 10
+    },
+    filteredData: [],
+    allYears: [],
+    provinces: {},
+    charts: {
+        trend: null,
+        province: null,
+        matrix: null,
+        district: null,
+        confidence: null
+    },
+    map: null,
+    markerCluster: null,
+    heatLayer: null,
+    mapMode: 'cluster'
+};
+
+// --- Initialization ---
+document.addEventListener('DOMContentLoaded', () => {
     if (!window.FIRE_DATA || !window.FIRE_DATA_KEYS) {
-        console.error("Fire data failed to load.");
-        document.querySelector(".loading-text").innerText = "Error: Fire data not found!";
+        document.querySelector('.loading-text').innerText = 'Error: Fire data not found!';
         return;
     }
 
-    const data = window.FIRE_DATA;
-    const keys = window.FIRE_DATA_KEYS;
-    
-    // UI elements
-    const totalFiresEl = document.getElementById("kpi-total");
-    const maxFrpEl = document.getElementById("kpi-max-frp");
-    const avgBrightEl = document.getElementById("kpi-avg-bright");
-    const topProvinceEl = document.getElementById("kpi-top-province");
-    const loadingOverlay = document.getElementById("loading-overlay");
-    
-    // Pagination elements
-    let currentPage = 1;
-    const rowsPerPage = 10;
-    let filteredData = [...data];
-    
-    const tableBody = document.getElementById("table-body");
-    const pageInfo = document.getElementById("page-info");
-    const prevBtn = document.getElementById("prev-page");
-    const nextBtn = document.getElementById("next-page");
-    
-    // Export and Reset buttons
-    const btnExport = document.getElementById("btn-export");
-    const btnReset = document.getElementById("btn-reset");
-    const btnApply = document.getElementById("btn-apply");
+    // 1. Extract unique metadata from data
+    extractMetadata();
 
-    // Map instances
-    let map;
-    let markerCluster;
-    let heatLayer;
-    let mapMode = 'cluster'; // 'cluster' or 'heat'
-    
-    // Chart instances
-    let trendChart;
-    let provinceChart;
-    let scatterChart;
+    // 2. Setup filter options in DOM
+    setupFilterDOM();
 
-    // Available values for filters (from data)
-    const provinces = [...new Set(data.map(d => d[8]))].sort();
-    const years = [...new Set(data.map(d => parseInt(d[2].substring(0, 4))))].sort((a,b)=>a-b);
-    const confidences = ["h", "n", "l"];
-
-    // Build Province-to-Districts Map
-    const provinceToDistricts = {};
-    data.forEach(d => {
-        const prov = d[8];
-        const dist = d[9];
-        if (!provinceToDistricts[prov]) {
-            provinceToDistricts[prov] = new Set();
-        }
-        provinceToDistricts[prov].add(dist);
-    });
-    for (const prov in provinceToDistricts) {
-        provinceToDistricts[prov] = [...provinceToDistricts[prov]].sort();
-    }
-
-    // Initialize DOM Filter Elements
-    initFilterDom();
-    
-    // Get filter references
-    const filterRefs = getFilterReferences();
-    
-    // Set initial filter values in inputs
-    resetFilterInputs();
-
-    // Initialize Leaflet Map
+    // 3. Initialize Map
     initMap();
 
-    // Initialize Charts
+    // 4. Initialize Charts
     initCharts();
 
-    // Perform initial filter and render
-    applyFilters();
+    // 5. Setup Event Listeners
+    setupEventListeners();
 
-    // Hide loader
+    // 6. First Render
+    updateDashboard();
+
+    // 7. Hide loader
     setTimeout(() => {
-        loadingOverlay.classList.add("hidden");
+        document.getElementById('loading-overlay').classList.add('hidden');
     }, 600);
+});
 
-    // --- FUNCTIONS ---
+// =========================================
+// Metadata Extraction
+// =========================================
+function extractMetadata() {
+    const data = window.FIRE_DATA;
+    const yearsSet = new Set();
+    const provinceMap = {};
 
-    function initFilterDom() {
-        // Render Year toggles (pill labels)
-        const yearGroup = document.getElementById("filter-years");
-        yearGroup.innerHTML = '';
-        years.forEach(yr => {
-            const label = document.createElement("label");
-            label.className = "pill-label checked";
-            label.innerHTML = `<input type="checkbox" value="${yr}" checked> ${yr}`;
-            yearGroup.appendChild(label);
-            
-            label.querySelector("input").addEventListener("change", (e) => {
-                if (e.target.checked) label.classList.add("checked");
-                else label.classList.remove("checked");
-            });
-        });
+    data.forEach(d => {
+        const yr = parseInt(d[2].substring(0, 4));
+        yearsSet.add(yr);
 
-        // Render Province toggles (pill labels)
-        const provGroup = document.getElementById("filter-provinces");
-        provGroup.innerHTML = '';
-        provinces.forEach(prov => {
-            const label = document.createElement("label");
-            label.className = "pill-label checked";
-            label.innerHTML = `<input type="checkbox" name="province" value="${prov}" checked> ${prov}`;
-            provGroup.appendChild(label);
-            
-            label.querySelector("input").addEventListener("change", (e) => {
-                if (e.target.checked) label.classList.add("checked");
-                else label.classList.remove("checked");
-                
-                // Dynamically update district list based on selected provinces
-                updateDistrictList();
-            });
-        });
+        const prov = d[8];
+        const dist = d[9];
+        if (!provinceMap[prov]) provinceMap[prov] = new Set();
+        provinceMap[prov].add(dist);
+    });
 
-        // Confidence toggles (pill labels) event listeners
-        document.querySelectorAll("#filter-confidence input").forEach(input => {
-            const label = input.closest("label");
-            if (input.checked) label.classList.add("checked");
-            
-            input.addEventListener("change", (e) => {
-                if (e.target.checked) label.classList.add("checked");
-                else label.classList.remove("checked");
-            });
-        });
+    state.allYears = Array.from(yearsSet).sort((a, b) => a - b);
 
-        // District Searchable Dropdown Interactions
-        const dropdownBtn = document.getElementById("district-dropdown-btn");
-        const dropdownContent = document.getElementById("district-dropdown-content");
-        const districtSearch = document.getElementById("district-search");
+    state.provinces = {};
+    Object.keys(provinceMap).sort().forEach(p => {
+        state.provinces[p] = Array.from(provinceMap[p]).sort();
+    });
 
-        dropdownBtn.addEventListener("click", (e) => {
-            e.stopPropagation();
-            dropdownContent.classList.toggle("show");
-        });
+    // Set default year range
+    if (state.allYears.length > 0) {
+        state.filters.yearStart = state.allYears[0];
+        state.filters.yearEnd = state.allYears[state.allYears.length - 1];
+    }
+}
 
-        // Close dropdown when clicking outside
-        document.addEventListener("click", (e) => {
-            if (!dropdownContent.contains(e.target) && e.target !== dropdownBtn) {
-                dropdownContent.classList.remove("show");
-            }
-        });
+// =========================================
+// DOM Setup for Filters
+// =========================================
+function setupFilterDOM() {
+    const provinceSelect = document.getElementById('province-select');
+    const yearStartSelect = document.getElementById('year-start');
+    const yearEndSelect = document.getElementById('year-end');
 
-        // Search filtering logic
-        districtSearch.addEventListener("input", (e) => {
-            const query = e.target.value.toLowerCase();
-            const items = document.querySelectorAll("#filter-districts .dropdown-item");
-            items.forEach(item => {
-                const text = item.textContent.toLowerCase();
-                if (text.includes(query)) {
-                    item.style.display = 'flex';
-                } else {
-                    item.style.display = 'none';
-                }
-            });
+    // Populate Provinces
+    Object.keys(state.provinces).forEach(prov => {
+        const opt = document.createElement('option');
+        opt.value = prov;
+        opt.textContent = prov;
+        provinceSelect.appendChild(opt);
+    });
+
+    // Populate Years
+    state.allYears.forEach(year => {
+        const startOpt = document.createElement('option');
+        startOpt.value = year;
+        startOpt.textContent = year;
+        yearStartSelect.appendChild(startOpt);
+
+        const endOpt = document.createElement('option');
+        endOpt.value = year;
+        endOpt.textContent = year;
+        yearEndSelect.appendChild(endOpt);
+    });
+
+    yearStartSelect.value = state.filters.yearStart;
+    yearEndSelect.value = state.filters.yearEnd;
+}
+
+// Update district dropdown based on selected province
+function updateDistrictDropdown() {
+    const districtSelect = document.getElementById('district-select');
+    districtSelect.innerHTML = '<option value="all">All Districts</option>';
+
+    const selectedProv = state.filters.province;
+
+    if (selectedProv !== 'all' && state.provinces[selectedProv]) {
+        state.provinces[selectedProv].forEach(dist => {
+            const opt = document.createElement('option');
+            opt.value = dist;
+            opt.textContent = dist;
+            districtSelect.appendChild(opt);
         });
     }
 
-    // Update list of districts dynamically based on selected provinces
-    function updateDistrictList() {
-        const selectedProvinces = Array.from(document.querySelectorAll("#filter-provinces input:checked")).map(i => i.value);
-        const districtGroup = document.getElementById("filter-districts");
-        const dropdownBtn = document.getElementById("district-dropdown-btn");
-        
-        // Save currently checked districts to restore them
-        const checkedDistricts = new Set(Array.from(document.querySelectorAll("#filter-districts input:checked")).map(i => i.value));
-        const wasEmptyBefore = document.querySelectorAll("#filter-districts input").length === 0;
+    state.filters.district = 'all';
+}
 
-        districtGroup.innerHTML = '';
-        
-        let activeDistricts = [];
-        selectedProvinces.forEach(p => {
-            if (provinceToDistricts[p]) {
-                activeDistricts = activeDistricts.concat(provinceToDistricts[p]);
-            }
-        });
-        activeDistricts.sort();
+// =========================================
+// Event Listeners
+// =========================================
+function setupEventListeners() {
+    // Province filter
+    document.getElementById('province-select').addEventListener('change', (e) => {
+        state.filters.province = e.target.value;
+        updateDistrictDropdown();
+        state.pagination.currentPage = 1;
+        updateDashboard();
+    });
 
-        if (activeDistricts.length === 0) {
-            districtGroup.innerHTML = `<div style="padding: 0.5rem; color: var(--text-muted); font-size: 0.75rem; text-align: center;">Select a province to load districts</div>`;
-            dropdownBtn.querySelector("span").innerText = "No Districts Available";
+    // District filter
+    document.getElementById('district-select').addEventListener('change', (e) => {
+        state.filters.district = e.target.value;
+        state.pagination.currentPage = 1;
+        updateDashboard();
+    });
+
+    // Year range filters
+    document.getElementById('year-start').addEventListener('change', (e) => {
+        const val = parseInt(e.target.value);
+        if (val > state.filters.yearEnd) {
+            alert('Start year cannot be after End year!');
+            e.target.value = state.filters.yearStart;
             return;
         }
+        state.filters.yearStart = val;
+        state.pagination.currentPage = 1;
+        updateDashboard();
+    });
 
-        activeDistricts.forEach(dist => {
-            const label = document.createElement("label");
-            label.className = "dropdown-item";
-            
-            // Check if it was previously checked, or if this is the first load, default to checked
-            const isChecked = wasEmptyBefore || checkedDistricts.has(dist);
-            
-            label.innerHTML = `<input type="checkbox" value="${dist}" ${isChecked ? 'checked' : ''}> ${dist}`;
-            districtGroup.appendChild(label);
-            
-            label.querySelector("input").addEventListener("change", () => {
-                updateDistrictButtonLabel();
-            });
-        });
-
-        // Clear search box on update
-        document.getElementById("district-search").value = '';
-        updateDistrictButtonLabel();
-    }
-
-    function updateDistrictButtonLabel() {
-        const total = document.querySelectorAll("#filter-districts input").length;
-        const selected = document.querySelectorAll("#filter-districts input:checked").length;
-        const dropdownBtn = document.getElementById("district-dropdown-btn");
-
-        if (selected === 0) {
-            dropdownBtn.querySelector("span").innerText = "No Districts Selected";
-        } else if (selected === total) {
-            dropdownBtn.querySelector("span").innerText = "All Districts";
-        } else {
-            dropdownBtn.querySelector("span").innerText = `${selected} Districts Selected`;
+    document.getElementById('year-end').addEventListener('change', (e) => {
+        const val = parseInt(e.target.value);
+        if (val < state.filters.yearStart) {
+            alert('End year cannot be before Start year!');
+            e.target.value = state.filters.yearEnd;
+            return;
         }
-    }
+        state.filters.yearEnd = val;
+        state.pagination.currentPage = 1;
+        updateDashboard();
+    });
 
-    function getFilterReferences() {
-        return {
-            yearsContainer: document.getElementById("filter-years"),
-            provincesContainer: document.getElementById("filter-provinces"),
-            confidenceContainer: document.getElementById("filter-confidence"),
-            districtsContainer: document.getElementById("filter-districts"),
+    // Confidence pill toggles
+    document.querySelectorAll('#filter-confidence input').forEach(input => {
+        const label = input.closest('label');
+        input.addEventListener('change', () => {
+            if (input.checked) {
+                label.classList.add('checked');
+            } else {
+                label.classList.remove('checked');
+            }
+            // Rebuild confidence filter array
+            state.filters.confidence = Array.from(
+                document.querySelectorAll('#filter-confidence input:checked')
+            ).map(i => i.value);
+            state.pagination.currentPage = 1;
+            updateDashboard();
+        });
+    });
+
+    // FRP Slider
+    const frpSlider = document.getElementById('frp-slider');
+    const frpVal = document.getElementById('frp-val');
+    frpSlider.addEventListener('input', (e) => {
+        frpVal.textContent = `${e.target.value} MW`;
+        state.filters.minFrp = parseFloat(e.target.value);
+    });
+    frpSlider.addEventListener('change', () => {
+        state.pagination.currentPage = 1;
+        updateDashboard();
+    });
+
+    // Brightness Slider
+    const brightSlider = document.getElementById('bright-slider');
+    const brightVal = document.getElementById('bright-val');
+    brightSlider.addEventListener('input', (e) => {
+        brightVal.textContent = `${e.target.value} K`;
+        state.filters.minBrightness = parseFloat(e.target.value);
+    });
+    brightSlider.addEventListener('change', () => {
+        state.pagination.currentPage = 1;
+        updateDashboard();
+    });
+
+    // Table Sorting selector (sidebar)
+    document.getElementById('table-sort-by').addEventListener('change', (e) => {
+        const val = e.target.value;
+        const parts = val.split('-');
+        state.sorting.direction = parts.pop();
+        state.sorting.column = parts.join('-');
+        updateTableSortHeadersDOM();
+        renderTable();
+    });
+
+    // Search Box
+    document.getElementById('table-search').addEventListener('input', (e) => {
+        state.searchQuery = e.target.value.toLowerCase().trim();
+        state.pagination.currentPage = 1;
+        renderTable();
+    });
+
+    // Table Header Clicks for Sorting
+    document.querySelectorAll('.data-table th.sortable').forEach(th => {
+        th.addEventListener('click', () => {
+            const col = th.getAttribute('data-sort');
+            if (state.sorting.column === col) {
+                state.sorting.direction = state.sorting.direction === 'asc' ? 'desc' : 'asc';
+            } else {
+                state.sorting.column = col;
+                state.sorting.direction = 'desc';
+            }
+
+            // Sync sidebar select
+            const sortSelect = document.getElementById('table-sort-by');
+            const optVal = `${state.sorting.column}-${state.sorting.direction}`;
+            // Only sync if the option exists
+            const optExists = Array.from(sortSelect.options).some(o => o.value === optVal);
+            if (optExists) sortSelect.value = optVal;
+
+            updateTableSortHeadersDOM();
+            renderTable();
+        });
+    });
+
+    // Export Data Button
+    document.getElementById('btn-export').addEventListener('click', exportCSV);
+
+    // Map mode togglers
+    document.getElementById('toggle-cluster').addEventListener('click', () => {
+        if (state.mapMode === 'cluster') return;
+        state.mapMode = 'cluster';
+        document.getElementById('toggle-cluster').classList.add('active');
+        document.getElementById('toggle-heat').classList.remove('active');
+        state.map.removeLayer(state.heatLayer);
+        state.map.addLayer(state.markerCluster);
+        updateMap();
+    });
+
+    document.getElementById('toggle-heat').addEventListener('click', () => {
+        if (state.mapMode === 'heat') return;
+        state.mapMode = 'heat';
+        document.getElementById('toggle-heat').classList.add('active');
+        document.getElementById('toggle-cluster').classList.remove('active');
+        state.map.removeLayer(state.markerCluster);
+        state.map.addLayer(state.heatLayer);
+        updateMap();
+    });
+}
+
+// Sync CSS classes on table headers based on sorting state
+function updateTableSortHeadersDOM() {
+    document.querySelectorAll('.data-table th.sortable').forEach(th => {
+        const col = th.getAttribute('data-sort');
+        const icon = th.querySelector('i');
+
+        if (state.sorting.column === col) {
+            th.classList.add('active-sort');
+            icon.className = state.sorting.direction === 'asc'
+                ? 'fa-solid fa-sort-amount-up th-sort-icon'
+                : 'fa-solid fa-sort-amount-down-alt th-sort-icon';
+        } else {
+            th.classList.remove('active-sort');
+            icon.className = 'fa-solid fa-sort th-sort-icon';
+        }
+    });
+}
+
+// =========================================
+// Leaflet Map
+// =========================================
+function initMap() {
+    state.map = L.map('map', {
+        center: [30.3753, 69.3451],
+        zoom: 5,
+        zoomControl: true,
+        preferCanvas: true
+    });
+
+    L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
+        attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> &copy; <a href="https://carto.com/attributions">CARTO</a>',
+        subdomains: 'abcd',
+        maxZoom: 20
+    }).addTo(state.map);
+
+    state.markerCluster = L.markerClusterGroup({
+        chunkedLoading: true,
+        maxClusterRadius: 50,
+        showCoverageOnHover: false
+    });
+
+    state.heatLayer = L.heatLayer([], {
+        radius: 15,
+        blur: 10,
+        maxZoom: 10,
+        gradient: {
+            0.2: '#3b82f6',
+            0.4: '#06b6d4',
+            0.6: '#f59e0b',
+            0.8: '#f97316',
+            1.0: '#ef4444'
+        }
+    });
+
+    state.map.addLayer(state.markerCluster);
+}
+
+function updateMap() {
+    const fd = state.filteredData;
+
+    if (state.mapMode === 'cluster') {
+        state.markerCluster.clearLayers();
+
+        // For performance, sample if > 10000 points
+        const displayData = fd.length > 10000
+            ? fd.filter((_, i) => i % Math.ceil(fd.length / 10000) === 0)
+            : fd;
+
+        const markers = [];
+        displayData.forEach(d => {
+            const frp = d[5];
+            let color = '#f59e0b'; // low
+            if (frp > 15) color = '#ef4444'; // extreme
+            else if (frp > 5) color = '#f97316'; // high
+
+            const marker = L.circleMarker([d[0], d[1]], {
+                radius: 5,
+                fillColor: color,
+                color: '#000',
+                weight: 0.8,
+                opacity: 0.8,
+                fillOpacity: 0.6
+            });
+
+            marker.bindPopup(createPopupHtml(d), { closeButton: false });
+            markers.push(marker);
+        });
+
+        state.markerCluster.addLayers(markers);
+    } else {
+        // For performance, sample if > 15000 points
+        const displayData = fd.length > 15000
+            ? fd.filter((_, i) => i % Math.ceil(fd.length / 15000) === 0)
+            : fd;
+
+        const heatPoints = displayData.map(d => [d[0], d[1], Math.min(d[5] / 10, 1.0)]);
+        state.heatLayer.setLatLngs(heatPoints);
+    }
+}
+
+function createPopupHtml(d) {
+    const confText = d[6] === 'h' ? 'High' : (d[6] === 'n' ? 'Nominal' : 'Low');
+    const badgeClass = d[6] === 'h' ? 'badge-high' : (d[6] === 'n' ? 'badge-nominal' : 'badge-low');
+
+    return `
+        <div class="map-popup-title">Fire Alert — ${d[9]}</div>
+        <div class="map-popup-grid">
+            <span class="label">Province:</span>
+            <span class="value">${d[8]}</span>
             
-            frpMinSlider: document.getElementById("frp-min"),
-            frpMaxSlider: document.getElementById("frp-max"),
-            frpMinNum: document.getElementById("frp-min-num"),
-            frpMaxNum: document.getElementById("frp-max-num"),
+            <span class="label">Date:</span>
+            <span class="value">${d[2]}</span>
             
-            brightMinSlider: document.getElementById("bright-min"),
-            brightMaxSlider: document.getElementById("bright-max"),
-            brightMinNum: document.getElementById("bright-min-num"),
-            brightMaxNum: document.getElementById("bright-max-num"),
+            <span class="label">Coordinates:</span>
+            <span class="value">${d[0].toFixed(4)}, ${d[1].toFixed(4)}</span>
             
-            t31MinSlider: document.getElementById("t31-min"),
-            t31MaxSlider: document.getElementById("t31-max"),
-            t31MinNum: document.getElementById("t31-min-num"),
-            t31MaxNum: document.getElementById("t31-max-num"),
+            <span class="label">FRP:</span>
+            <span class="value fire">${d[5].toFixed(2)} MW</span>
             
-            scanMinSlider: document.getElementById("scan-min"),
-            scanMaxSlider: document.getElementById("scan-max"),
-            scanMinNum: document.getElementById("scan-min-num"),
-            scanMaxNum: document.getElementById("scan-max-num")
-        };
-    }
+            <span class="label">Brightness:</span>
+            <span class="value">${d[3].toFixed(1)} K</span>
+            
+            <span class="label">Bright T31:</span>
+            <span class="value">${d[4].toFixed(1)} K</span>
+            
+            <span class="label">Confidence:</span>
+            <span class="badge ${badgeClass}">${confText}</span>
+        </div>
+    `;
+}
 
-    function resetFilterInputs() {
-        // Check all checkboxes
-        filterRefs.yearsContainer.querySelectorAll("input").forEach(i => {
-            i.checked = true;
-            i.closest("label").classList.add("checked");
-        });
-        filterRefs.provincesContainer.querySelectorAll("input").forEach(i => {
-            i.checked = true;
-            i.closest("label").classList.add("checked");
-        });
-        filterRefs.confidenceContainer.querySelectorAll("input").forEach(i => {
-            i.checked = true;
-            i.closest("label").classList.add("checked");
-        });
+// =========================================
+// ApexCharts Initialization
+// =========================================
+function initCharts() {
+    const commonChartOptions = {
+        theme: { mode: 'dark' },
+        chart: {
+            foreColor: '#8b949e',
+            background: 'transparent',
+            toolbar: { show: false },
+            fontFamily: 'Inter, sans-serif'
+        },
+        grid: {
+            borderColor: '#21262d',
+            strokeDashArray: 4
+        },
+        tooltip: { theme: 'dark' }
+    };
 
-        // Reload districts and check them all
-        updateDistrictList();
-        
-        // Sync FRP range
-        syncSliderAndNumber(filterRefs.frpMinSlider, filterRefs.frpMinNum, 0);
-        syncSliderAndNumber(filterRefs.frpMaxSlider, filterRefs.frpMaxNum, 250);
-
-        // Sync Brightness
-        syncSliderAndNumber(filterRefs.brightMinSlider, filterRefs.brightMinNum, 290);
-        syncSliderAndNumber(filterRefs.brightMaxSlider, filterRefs.brightMaxNum, 370);
-
-        // Sync Bright_t31
-        syncSliderAndNumber(filterRefs.t31MinSlider, filterRefs.t31MinNum, 250);
-        syncSliderAndNumber(filterRefs.t31MaxSlider, filterRefs.t31MaxNum, 370);
-
-        // Sync Scan
-        syncSliderAndNumber(filterRefs.scanMinSlider, filterRefs.scanMinNum, 0.3);
-        syncSliderAndNumber(filterRefs.scanMaxSlider, filterRefs.scanMaxNum, 0.8);
-    }
-
-    function syncSliderAndNumber(slider, num, val) {
-        slider.value = val;
-        num.value = val;
-    }
-
-    // Set up range inputs dual synchronization
-    function setupDualSync(slider, num) {
-        slider.addEventListener("input", (e) => {
-            num.value = e.target.value;
-        });
-        num.addEventListener("change", (e) => {
-            let val = parseFloat(e.target.value);
-            const min = parseFloat(slider.min);
-            const max = parseFloat(slider.max);
-            if (isNaN(val)) val = min;
-            if (val < min) val = min;
-            if (val > max) val = max;
-            e.target.value = val;
-            slider.value = val;
-        });
-    }
-
-    setupDualSync(filterRefs.frpMinSlider, filterRefs.frpMinNum);
-    setupDualSync(filterRefs.frpMaxSlider, filterRefs.frpMaxNum);
-    setupDualSync(filterRefs.brightMinSlider, filterRefs.brightMinNum);
-    setupDualSync(filterRefs.brightMaxSlider, filterRefs.brightMaxNum);
-    setupDualSync(filterRefs.t31MinSlider, filterRefs.t31MinNum);
-    setupDualSync(filterRefs.t31MaxSlider, filterRefs.t31MaxNum);
-    setupDualSync(filterRefs.scanMinSlider, filterRefs.scanMinNum);
-    setupDualSync(filterRefs.scanMaxSlider, filterRefs.scanMaxNum);
-
-    // Initialize Map
-    function initMap() {
-        map = L.map("map-container", {
-            center: [30.3753, 69.3451],
-            zoom: 5.5,
-            zoomControl: true,
-            preferCanvas: true
-        });
-
-        L.tileLayer("https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png", {
-            attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors &copy; <a href="https://carto.com/attributions">CARTO</a>',
-            subdomains: "abcd",
-            maxZoom: 20
-        }).addTo(map);
-
-        markerCluster = L.markerClusterGroup({
-            chunkedLoading: true,
-            maxClusterRadius: 50,
-            showCoverageOnHover: false
-        });
-        
-        heatLayer = L.heatLayer([], {
-            radius: 15,
-            blur: 10,
-            maxZoom: 10,
+    // 1. Yearly Trend Chart (Area)
+    state.charts.trend = new ApexCharts(document.getElementById('chart-yearly-trend'), {
+        ...commonChartOptions,
+        chart: {
+            ...commonChartOptions.chart,
+            type: 'area',
+            height: '100%',
+            animations: { enabled: true }
+        },
+        colors: ['#f97316'],
+        fill: {
+            type: 'gradient',
             gradient: {
-                0.2: 'blue',
-                0.4: 'cyan',
-                0.6: 'lime',
-                0.8: 'yellow',
-                1.0: 'red'
+                shadeIntensity: 1,
+                opacityFrom: 0.45,
+                opacityTo: 0.05,
+                stops: [0, 90, 100]
             }
-        });
+        },
+        stroke: { curve: 'smooth', width: 3 },
+        dataLabels: { enabled: false },
+        series: [{ name: 'Fire Count', data: [] }],
+        xaxis: { categories: [], labels: { rotate: -45 } },
+        yaxis: {
+            title: { text: 'Fire Alerts' },
+            labels: {
+                formatter: (val) => val.toLocaleString(undefined, { maximumFractionDigits: 0 })
+            }
+        }
+    });
+    state.charts.trend.render();
 
-        map.addLayer(markerCluster);
-        
-        const toggleCluster = document.getElementById("toggle-cluster");
-        const toggleHeat = document.getElementById("toggle-heat");
-
-        toggleCluster.addEventListener("click", () => {
-            if (mapMode === 'cluster') return;
-            mapMode = 'cluster';
-            toggleCluster.classList.add("active");
-            toggleHeat.classList.remove("active");
-            map.removeLayer(heatLayer);
-            map.addLayer(markerCluster);
-            updateMapData();
-        });
-
-        toggleHeat.addEventListener("click", () => {
-            if (mapMode === 'heat') return;
-            mapMode = 'heat';
-            toggleHeat.classList.add("active");
-            toggleCluster.classList.remove("active");
-            map.removeLayer(markerCluster);
-            map.addLayer(heatLayer);
-            updateMapData();
-        });
-    }
-
-    // Initialize Charts
-    function initCharts() {
-        // Trend Chart
-        const ctxTrend = document.getElementById("trendChart").getContext("2d");
-        trendChart = new Chart(ctxTrend, {
+    // 2. Province Comparison Chart (Horizontal Bar)
+    state.charts.province = new ApexCharts(document.getElementById('chart-province'), {
+        ...commonChartOptions,
+        chart: {
+            ...commonChartOptions.chart,
             type: 'bar',
-            data: {
-                labels: years,
-                datasets: [{
-                    label: 'Fire Count',
-                    data: years.map(()=>0),
-                    backgroundColor: 'rgba(255, 123, 0, 0.65)',
-                    borderColor: 'rgba(255, 69, 0, 1)',
-                    borderWidth: 1.5,
-                    borderRadius: 4
-                }]
-            },
-            options: {
-                responsive: true,
-                maintainAspectRatio: false,
-                plugins: {
-                    legend: { display: false },
-                    tooltip: {
-                        backgroundColor: '#111422',
-                        titleColor: '#ffffff',
-                        bodyColor: '#e5e7eb',
-                        borderColor: 'rgba(255, 255, 255, 0.1)',
-                        borderWidth: 1
-                    }
-                },
-                scales: {
-                    x: {
-                        grid: { color: 'rgba(255, 255, 255, 0.05)' },
-                        ticks: { color: '#9ca3af', font: { family: 'Plus Jakarta Sans', size: 9 } }
-                    },
-                    y: {
-                        grid: { color: 'rgba(255, 255, 255, 0.05)' },
-                        ticks: { color: '#9ca3af', font: { family: 'Plus Jakarta Sans', size: 9 } }
-                    }
+            height: '100%'
+        },
+        colors: ['#ef4444'],
+        plotOptions: {
+            bar: {
+                borderRadius: 4,
+                horizontal: true,
+                barHeight: '60%'
+            }
+        },
+        dataLabels: { enabled: false },
+        series: [{ name: 'Fire Count', data: [] }],
+        xaxis: {
+            labels: {
+                formatter: (val) => val.toLocaleString(undefined, { maximumFractionDigits: 0 })
+            }
+        },
+        yaxis: { categories: [] }
+    });
+    state.charts.province.render();
+
+    // 3. Heatmap Matrix (Year × FRP Bracket)
+    state.charts.matrix = new ApexCharts(document.getElementById('chart-heatmap-matrix'), {
+        ...commonChartOptions,
+        chart: {
+            ...commonChartOptions.chart,
+            type: 'heatmap',
+            height: '100%'
+        },
+        dataLabels: { enabled: false },
+        colors: ['#f97316'],
+        plotOptions: {
+            heatmap: {
+                radius: 2,
+                enableShades: true,
+                shadeIntensity: 0.5,
+                colorScale: {
+                    ranges: [
+                        { from: 0, to: 0, color: '#161b22', name: 'No Fires' },
+                        { from: 1, to: 50, color: '#1e3a2f', name: 'Very Low (<50)' },
+                        { from: 51, to: 200, color: '#f59e0b', name: 'Low (51-200)' },
+                        { from: 201, to: 1000, color: '#f97316', name: 'Moderate (201-1000)' },
+                        { from: 1001, to: 100000, color: '#ef4444', name: 'Severe (>1000)' }
+                    ]
                 }
             }
-        });
-
-        // Province Chart
-        const ctxProvince = document.getElementById("provinceChart").getContext("2d");
-        provinceChart = new Chart(ctxProvince, {
-            type: 'bar',
-            data: {
-                labels: provinces,
-                datasets: [{
-                    label: 'Fire Count',
-                    data: provinces.map(()=>0),
-                    backgroundColor: 'rgba(239, 68, 68, 0.65)',
-                    borderColor: 'rgba(239, 68, 68, 1)',
-                    borderWidth: 1.5,
-                    borderRadius: 4
-                }]
-            },
-            options: {
-                indexAxis: 'y',
-                responsive: true,
-                maintainAspectRatio: false,
-                plugins: {
-                    legend: { display: false },
-                    tooltip: {
-                        backgroundColor: '#111422',
-                        titleColor: '#ffffff',
-                        bodyColor: '#e5e7eb',
-                        borderColor: 'rgba(255, 255, 255, 0.1)',
-                        borderWidth: 1
-                    }
-                },
-                scales: {
-                    x: {
-                        grid: { color: 'rgba(255, 255, 255, 0.05)' },
-                        ticks: { color: '#9ca3af', font: { family: 'Plus Jakarta Sans', size: 9 } }
-                    },
-                    y: {
-                        grid: { color: 'rgba(255, 255, 255, 0.05)' },
-                        ticks: { color: '#9ca3af', font: { family: 'Plus Jakarta Sans', size: 9 } }
-                    }
-                }
+        },
+        series: [],
+        xaxis: {
+            type: 'category',
+            labels: { rotate: -45 }
+        },
+        yaxis: {
+            title: { text: 'FRP Intensity Bracket' }
+        },
+        tooltip: {
+            y: {
+                formatter: (val) => `${val.toLocaleString()} fire alerts`
             }
-        });
+        }
+    });
+    state.charts.matrix.render();
 
-        // Scatter Plot
-        const ctxScatter = document.getElementById("scatterChart").getContext("2d");
-        scatterChart = new Chart(ctxScatter, {
-            type: 'scatter',
-            data: {
-                datasets: [{
-                    label: 'Fires (Sampled)',
-                    data: [],
-                    backgroundColor: 'rgba(255, 183, 0, 0.6)',
-                    borderColor: 'rgba(255, 183, 0, 1)',
-                    borderWidth: 0.5,
-                    pointRadius: 4,
-                    pointHoverRadius: 6
-                }]
-            },
-            options: {
-                responsive: true,
-                maintainAspectRatio: false,
-                plugins: {
-                    legend: { display: false },
-                    tooltip: {
-                        backgroundColor: '#111422',
-                        titleColor: '#ffffff',
-                        bodyColor: '#e5e7eb',
-                        borderColor: 'rgba(255, 255, 255, 0.1)',
-                        borderWidth: 1,
-                        callbacks: {
-                            label: function(context) {
-                                const p = context.raw;
-                                return `Bright: ${p.x.toFixed(1)} K | FRP: ${p.y.toFixed(1)} MW | ${p.dist}, ${p.prov} (${p.date})`;
-                            }
+    // 4. Top 10 Districts Chart (Horizontal Bar)
+    state.charts.district = new ApexCharts(document.getElementById('chart-district'), {
+        ...commonChartOptions,
+        chart: {
+            ...commonChartOptions.chart,
+            type: 'bar',
+            height: '100%'
+        },
+        colors: ['#f59e0b'],
+        plotOptions: {
+            bar: {
+                borderRadius: 4,
+                horizontal: true,
+                barHeight: '70%'
+            }
+        },
+        dataLabels: { enabled: false },
+        series: [{ name: 'Fire Count', data: [] }],
+        xaxis: {
+            labels: {
+                formatter: (val) => val.toLocaleString(undefined, { maximumFractionDigits: 0 })
+            }
+        },
+        yaxis: { categories: [] }
+    });
+    state.charts.district.render();
+
+    // 5. Confidence Breakdown Chart (Donut)
+    state.charts.confidence = new ApexCharts(document.getElementById('chart-confidence'), {
+        ...commonChartOptions,
+        chart: {
+            ...commonChartOptions.chart,
+            type: 'donut',
+            height: '100%'
+        },
+        colors: ['#ef4444', '#f59e0b', '#10b981'],
+        labels: ['High', 'Nominal', 'Low'],
+        series: [0, 0, 0],
+        plotOptions: {
+            pie: {
+                donut: {
+                    size: '65%',
+                    labels: {
+                        show: true,
+                        total: {
+                            show: true,
+                            label: 'Total',
+                            color: '#8b949e',
+                            formatter: (w) => w.globals.seriesTotals.reduce((a, b) => a + b, 0).toLocaleString()
                         }
                     }
-                },
-                scales: {
-                    x: {
-                        title: { display: true, text: 'Brightness (Kelvin)', color: '#9ca3af', font: { family: 'Outfit', size: 10 } },
-                        grid: { color: 'rgba(255, 255, 255, 0.05)' },
-                        ticks: { color: '#9ca3af', font: { family: 'Plus Jakarta Sans', size: 9 } }
-                    },
-                    y: {
-                        title: { display: true, text: 'FRP (MW)', color: '#9ca3af', font: { family: 'Outfit', size: 10 } },
-                        grid: { color: 'rgba(255, 255, 255, 0.05)' },
-                        ticks: { color: '#9ca3af', font: { family: 'Plus Jakarta Sans', size: 9 } }
-                    }
                 }
             }
-        });
+        },
+        dataLabels: {
+            enabled: true,
+            formatter: (val) => `${val.toFixed(1)}%`
+        },
+        legend: {
+            position: 'bottom',
+            labels: { colors: '#8b949e' }
+        },
+        stroke: { width: 0 }
+    });
+    state.charts.confidence.render();
+}
+
+// =========================================
+// Dashboard Update (Core Pipeline)
+// =========================================
+function updateDashboard() {
+    const data = window.FIRE_DATA;
+    const { province, district, yearStart, yearEnd, confidence, minFrp, minBrightness } = state.filters;
+
+    state.filteredData = data.filter(d => {
+        const yr = parseInt(d[2].substring(0, 4));
+        if (yr < yearStart || yr > yearEnd) return false;
+        if (province !== 'all' && d[8] !== province) return false;
+        if (district !== 'all' && d[9] !== district) return false;
+        if (!confidence.includes(d[6])) return false;
+        if (d[5] < minFrp) return false;
+        if (d[3] < minBrightness) return false;
+        return true;
+    });
+
+    calculateKPIs();
+    updateTrendChart();
+    updateProvinceChart();
+    updateHeatmapMatrix();
+    updateDistrictChart();
+    updateConfidenceChart();
+    updateMap();
+    renderTable();
+}
+
+// =========================================
+// KPI Calculations
+// =========================================
+function calculateKPIs() {
+    const fd = state.filteredData;
+    const count = fd.length;
+
+    if (count === 0) {
+        document.getElementById('val-total-fires').textContent = '0';
+        document.getElementById('val-total-fires-sub').textContent = 'No matching alerts';
+        document.getElementById('val-max-frp').textContent = '0.0 MW';
+        document.getElementById('val-max-frp-sub').textContent = 'No data';
+        document.getElementById('val-avg-brightness').textContent = '0.0 K';
+        document.getElementById('val-avg-brightness-sub').textContent = 'No data';
+        document.getElementById('val-top-province').textContent = 'N/A';
+        document.getElementById('val-top-province-sub').textContent = 'No data';
+        return;
     }
 
-    // Apply Filter Logic
-    function applyFilters() {
-        const selectedYears = Array.from(filterRefs.yearsContainer.querySelectorAll("input:checked")).map(i => parseInt(i.value));
-        const selectedProvinces = Array.from(filterRefs.provincesContainer.querySelectorAll("input:checked")).map(i => i.value);
-        const selectedConfidence = Array.from(filterRefs.confidenceContainer.querySelectorAll("input:checked")).map(i => i.value);
-        
-        // Districts checked
-        const selectedDistricts = Array.from(document.querySelectorAll("#filter-districts input:checked")).map(i => i.value);
+    let maxFrp = 0;
+    let sumBright = 0;
+    const provCounts = {};
 
-        // Ranges
-        const frpMin = parseFloat(filterRefs.frpMinSlider.value);
-        const frpMax = parseFloat(filterRefs.frpMaxSlider.value);
-        
-        const brightMin = parseFloat(filterRefs.brightMinSlider.value);
-        const brightMax = parseFloat(filterRefs.brightMaxSlider.value);
-        
-        const t31Min = parseFloat(filterRefs.t31MinSlider.value);
-        const t31Max = parseFloat(filterRefs.t31MaxSlider.value);
-        
-        const scanMin = parseFloat(filterRefs.scanMinSlider.value);
-        const scanMax = parseFloat(filterRefs.scanMaxSlider.value);
+    fd.forEach(d => {
+        if (d[5] > maxFrp) maxFrp = d[5];
+        sumBright += d[3];
+        provCounts[d[8]] = (provCounts[d[8]] || 0) + 1;
+    });
 
-        // Filter loop
-        filteredData = data.filter(d => {
-            const yr = parseInt(d[2].substring(0, 4));
-            const prov = d[8];
-            const dist = d[9];
-            const conf = d[6];
-            const brightness = d[3];
-            const t31 = d[4];
-            const frp = d[5];
-            const scan = d[7];
+    const avgBright = sumBright / count;
 
-            if (!selectedYears.includes(yr)) return false;
-            if (!selectedProvinces.includes(prov)) return false;
-            if (!selectedConfidence.includes(conf)) return false;
-            
-            // District check: only allow if it's in the checked districts list
-            if (!selectedDistricts.includes(dist)) return false;
-            
-            if (frp < frpMin || frp > frpMax) return false;
-            if (brightness < brightMin || brightness > brightMax) return false;
-            if (t31 < t31Min || t31 > t31Max) return false;
-            if (scan < scanMin || scan > scanMax) return false;
-
-            return true;
-        });
-
-        currentPage = 1;
-        
-        // Update components
-        updateKPIs();
-        updateMapData();
-        updateChartsData();
-        renderTable();
-    }
-
-    // Update KPI panels
-    function updateKPIs() {
-        const count = filteredData.length;
-        totalFiresEl.innerText = count.toLocaleString();
-
-        if (count === 0) {
-            maxFrpEl.innerText = "0.0 MW";
-            avgBrightEl.innerText = "0.0 K";
-            topProvinceEl.innerText = "N/A";
-            return;
+    let topProv = 'N/A';
+    let topCount = 0;
+    for (const prov in provCounts) {
+        if (provCounts[prov] > topCount) {
+            topCount = provCounts[prov];
+            topProv = prov;
         }
+    }
 
-        let maxFrp = 0.0;
-        let sumBright = 0.0;
-        const provCounts = {};
+    document.getElementById('val-total-fires').textContent = count.toLocaleString();
+    document.getElementById('val-total-fires-sub').textContent = `Across ${Object.keys(provCounts).length} provinces`;
+    document.getElementById('val-max-frp').textContent = `${maxFrp.toFixed(1)} MW`;
+    document.getElementById('val-max-frp-sub').textContent = 'Peak fire radiative power';
+    document.getElementById('val-avg-brightness').textContent = `${avgBright.toFixed(1)} K`;
+    document.getElementById('val-avg-brightness-sub').textContent = 'Mean brightness temperature';
+    document.getElementById('val-top-province').textContent = topProv;
+    document.getElementById('val-top-province-sub').textContent = `${topCount.toLocaleString()} alerts`;
+}
 
-        filteredData.forEach(d => {
-            const brightness = d[3];
-            const frp = d[5];
-            const prov = d[8];
+// =========================================
+// Chart Updates
+// =========================================
 
-            if (frp > maxFrp) maxFrp = frp;
-            sumBright += brightness;
-            provCounts[prov] = (provCounts[prov] || 0) + 1;
-        });
+// Chart 1: Yearly Trend
+function updateTrendChart() {
+    const dataMap = {};
+    for (let y = state.filters.yearStart; y <= state.filters.yearEnd; y++) {
+        dataMap[y] = 0;
+    }
 
-        const avgBright = sumBright / count;
-        
-        let topProv = "N/A";
-        let topCount = 0;
-        for (const prov in provCounts) {
-            if (provCounts[prov] > topCount) {
-                topCount = provCounts[prov];
-                topProv = prov;
+    state.filteredData.forEach(d => {
+        const yr = parseInt(d[2].substring(0, 4));
+        if (dataMap[yr] !== undefined) dataMap[yr]++;
+    });
+
+    const years = Object.keys(dataMap).sort();
+    const values = years.map(y => dataMap[y]);
+
+    state.charts.trend.updateOptions({ xaxis: { categories: years } });
+    state.charts.trend.updateSeries([{ name: 'Fire Count', data: values }]);
+}
+
+// Chart 2: Province Comparison
+function updateProvinceChart() {
+    const dataMap = {};
+
+    state.filteredData.forEach(d => {
+        dataMap[d[8]] = (dataMap[d[8]] || 0) + 1;
+    });
+
+    const sortedProvinces = Object.keys(dataMap).sort((a, b) => dataMap[b] - dataMap[a]);
+    const values = sortedProvinces.map(p => dataMap[p]);
+
+    state.charts.province.updateOptions({ yaxis: { categories: sortedProvinces } });
+    state.charts.province.updateSeries([{ name: 'Fire Count', data: values }]);
+}
+
+// Chart 3: Intensity Heatmap Matrix (Year × FRP Bracket)
+function updateHeatmapMatrix() {
+    const frpBrackets = [
+        { label: '50+ MW', min: 50, max: Infinity },
+        { label: '15-50 MW', min: 15, max: 50 },
+        { label: '5-15 MW', min: 5, max: 15 },
+        { label: '1-5 MW', min: 1, max: 5 },
+        { label: '0-1 MW', min: 0, max: 1 }
+    ];
+
+    const years = [];
+    for (let y = state.filters.yearStart; y <= state.filters.yearEnd; y++) {
+        years.push(String(y));
+    }
+
+    // Initialize matrix
+    const matrix = {};
+    frpBrackets.forEach(b => {
+        matrix[b.label] = {};
+        years.forEach(y => { matrix[b.label][y] = 0; });
+    });
+
+    state.filteredData.forEach(d => {
+        const yr = String(parseInt(d[2].substring(0, 4)));
+        const frp = d[5];
+
+        for (const b of frpBrackets) {
+            if (frp >= b.min && frp < b.max) {
+                if (matrix[b.label] && matrix[b.label][yr] !== undefined) {
+                    matrix[b.label][yr]++;
+                }
+                break;
             }
         }
+    });
 
-        maxFrpEl.innerText = `${maxFrp.toFixed(1)} MW`;
-        avgBrightEl.innerText = `${avgBright.toFixed(1)} K`;
-        topProvinceEl.innerText = `${topProv} (${topCount.toLocaleString()})`;
-    }
+    const series = frpBrackets.map(b => ({
+        name: b.label,
+        data: years.map(y => ({ x: y, y: matrix[b.label][y] }))
+    }));
 
-    // Update Map points
-    function updateMapData() {
-        if (mapMode === 'cluster') {
-            markerCluster.clearLayers();
-            
-            const markers = [];
-            filteredData.forEach(d => {
-                const frp = d[5];
-                let color = '#ffb700'; // low
-                if (frp > 15) color = '#ff3e3e'; // extreme
-                else if (frp > 5) color = '#ff7b00'; // high
+    state.charts.matrix.updateSeries(series);
+}
 
-                const marker = L.circleMarker([d[0], d[1]], {
-                    radius: 5,
-                    fillColor: color,
-                    color: '#000000',
-                    weight: 0.8,
-                    opacity: 0.8,
-                    fillOpacity: 0.6
-                });
+// Chart 4: Top 10 Districts
+function updateDistrictChart() {
+    const dataMap = {};
 
-                marker.bindPopup(createPopupHtml(d));
-                markers.push(marker);
-            });
-            
-            markerCluster.addLayers(markers);
-        } else {
-            const heatPoints = filteredData.map(d => [d[0], d[1], Math.min(d[5] / 10, 1.0)]);
-            heatLayer.setLatLngs(heatPoints);
-        }
-    }
+    state.filteredData.forEach(d => {
+        const key = d[9];
+        dataMap[key] = (dataMap[key] || 0) + 1;
+    });
 
-    function createPopupHtml(d) {
-        const confText = d[6] === 'h' ? 'High' : (d[6] === 'n' ? 'Nominal' : 'Low');
-        const badgeClass = d[6] === 'h' ? 'badge-high' : (d[6] === 'n' ? 'badge-nominal' : 'badge-low');
-        
-        return `
-            <div class="popup-details">
-                <div class="popup-title">Fire Alert Details</div>
-                <div class="popup-row"><span class="popup-label">District:</span><span class="popup-value">${d[9]}</span></div>
-                <div class="popup-row"><span class="popup-label">Province:</span><span class="popup-value">${d[8]}</span></div>
-                <div class="popup-row"><span class="popup-label">Date:</span><span class="popup-value">${d[2]}</span></div>
-                <div class="popup-row"><span class="popup-label">Coordinates:</span><span class="popup-value">${d[0].toFixed(4)}, ${d[1].toFixed(4)}</span></div>
-                <div class="popup-row"><span class="popup-label">FRP:</span><span class="popup-value">${d[5].toFixed(2)} MW</span></div>
-                <div class="popup-row"><span class="popup-label">Brightness:</span><span class="popup-value">${d[3].toFixed(2)} K</span></div>
-                <div class="popup-row"><span class="popup-label">Bright t31:</span><span class="popup-value">${d[4].toFixed(2)} K</span></div>
-                <div class="popup-row"><span class="popup-label">Scan / Track:</span><span class="popup-value">${d[7].toFixed(2)}</span></div>
-                <div class="popup-row"><span class="popup-label">Confidence:</span><span class="badge ${badgeClass}">${confText}</span></div>
-            </div>
-        `;
-    }
+    const sortedDistricts = Object.keys(dataMap)
+        .sort((a, b) => dataMap[b] - dataMap[a])
+        .slice(0, 10);
 
-    // Update Charts data
-    function updateChartsData() {
-        // 1. Trend Chart
-        const trendCounts = {};
-        years.forEach(yr => { trendCounts[yr] = 0; });
-        filteredData.forEach(d => {
-            const yr = parseInt(d[2].substring(0, 4));
-            if (trendCounts[yr] !== undefined) {
-                trendCounts[yr]++;
-            }
+    const values = sortedDistricts.map(d => dataMap[d]);
+
+    state.charts.district.updateOptions({ yaxis: { categories: sortedDistricts } });
+    state.charts.district.updateSeries([{ name: 'Fire Count', data: values }]);
+}
+
+// Chart 5: Confidence Breakdown
+function updateConfidenceChart() {
+    let high = 0, nominal = 0, low = 0;
+
+    state.filteredData.forEach(d => {
+        if (d[6] === 'h') high++;
+        else if (d[6] === 'n') nominal++;
+        else low++;
+    });
+
+    state.charts.confidence.updateSeries([high, nominal, low]);
+}
+
+// =========================================
+// Data Table
+// =========================================
+function renderTable() {
+    const tbody = document.getElementById('table-body');
+    tbody.innerHTML = '';
+
+    // Apply search filter
+    let tableData = state.filteredData;
+    if (state.searchQuery) {
+        tableData = tableData.filter(d => {
+            return d[8].toLowerCase().includes(state.searchQuery) ||
+                   d[9].toLowerCase().includes(state.searchQuery);
         });
-        trendChart.data.datasets[0].data = years.map(yr => trendCounts[yr]);
-        trendChart.update();
-
-        // 2. Province Chart
-        const provCounts = {};
-        provinces.forEach(p => { provCounts[p] = 0; });
-        filteredData.forEach(d => {
-            const p = d[8];
-            if (provCounts[p] !== undefined) {
-                provCounts[p]++;
-            }
-        });
-        provinceChart.data.datasets[0].data = provinces.map(p => provCounts[p]);
-        provinceChart.update();
-
-        // 3. Scatter Chart
-        const sampleSize = Math.min(filteredData.length, 500);
-        let samplePoints = [];
-        
-        if (filteredData.length <= 500) {
-            samplePoints = filteredData;
-        } else {
-            const step = Math.floor(filteredData.length / sampleSize);
-            for (let i = 0; i < sampleSize; i++) {
-                samplePoints.push(filteredData[i * step]);
-            }
-        }
-
-        const scatterPoints = samplePoints.map(d => ({
-            x: d[3],
-            y: d[5],
-            prov: d[8],
-            dist: d[9],
-            date: d[2]
-        }));
-        
-        scatterChart.data.datasets[0].data = scatterPoints;
-        scatterChart.update();
     }
 
-    // Render Paginated Details Table
-    function renderTable() {
-        tableBody.innerHTML = '';
-        
-        const count = filteredData.length;
-        const totalPages = Math.ceil(count / rowsPerPage) || 1;
-        
-        if (currentPage > totalPages) currentPage = totalPages;
-        
-        const start = (currentPage - 1) * rowsPerPage;
-        const end = Math.min(start + rowsPerPage, count);
-        
-        prevBtn.disabled = currentPage === 1;
-        nextBtn.disabled = currentPage === totalPages;
-        
-        pageInfo.innerText = `Page ${currentPage} of ${totalPages} (Showing ${count > 0 ? start + 1 : 0}-${end} of ${count})`;
+    // Sort
+    const col = state.sorting.column;
+    const dir = state.sorting.direction === 'asc' ? 1 : -1;
 
-        if (count === 0) {
-            tableBody.innerHTML = `<tr><td colspan="7" style="text-align: center; color: var(--text-muted);">No records match the current filter selection.</td></tr>`;
-            return;
+    tableData = [...tableData].sort((a, b) => {
+        let va, vb;
+        switch (col) {
+            case 'date': va = a[2]; vb = b[2]; break;
+            case 'prov': va = a[8]; vb = b[8]; break;
+            case 'dist': va = a[9]; vb = b[9]; break;
+            case 'frp': va = a[5]; vb = b[5]; break;
+            case 'bright': va = a[3]; vb = b[3]; break;
+            case 't31': va = a[4]; vb = b[4]; break;
+            default: va = a[2]; vb = b[2]; break;
         }
 
+        if (typeof va === 'string') {
+            return dir * va.localeCompare(vb);
+        }
+        return dir * (va - vb);
+    });
+
+    // Pagination
+    const total = tableData.length;
+    const totalPages = Math.ceil(total / state.pagination.pageSize) || 1;
+
+    if (state.pagination.currentPage > totalPages) {
+        state.pagination.currentPage = totalPages;
+    }
+
+    const start = (state.pagination.currentPage - 1) * state.pagination.pageSize;
+    const end = Math.min(start + state.pagination.pageSize, total);
+
+    // Update pagination info
+    document.getElementById('pag-start').textContent = total > 0 ? start + 1 : 0;
+    document.getElementById('pag-end').textContent = end;
+    document.getElementById('pag-total').textContent = total.toLocaleString();
+
+    // Update subtitle
+    document.getElementById('table-subtitle').textContent =
+        `Showing ${total.toLocaleString()} filtered records`;
+
+    // Render rows
+    if (total === 0) {
+        tbody.innerHTML = '<tr><td colspan="7" style="text-align: center; color: var(--text-muted); padding: 30px;">No records match the current filter selection.</td></tr>';
+    } else {
         for (let i = start; i < end; i++) {
-            const d = filteredData[i];
+            const d = tableData[i];
             const confText = d[6] === 'h' ? 'High' : (d[6] === 'n' ? 'Nominal' : 'Low');
             const badgeClass = d[6] === 'h' ? 'badge-high' : (d[6] === 'n' ? 'badge-nominal' : 'badge-low');
-            
-            const tr = document.createElement("tr");
+
+            const tr = document.createElement('tr');
             tr.innerHTML = `
                 <td>${d[2]}</td>
                 <td><strong>${d[8]}</strong></td>
@@ -753,77 +893,108 @@ document.addEventListener("DOMContentLoaded", () => {
                 <td>${d[4].toFixed(1)} K</td>
                 <td><span class="badge ${badgeClass}">${confText}</span></td>
             `;
-            tableBody.appendChild(tr);
+            tbody.appendChild(tr);
         }
     }
 
-    // Pagination events
-    prevBtn.addEventListener("click", () => {
-        if (currentPage > 1) {
-            currentPage--;
+    // Render pagination controls
+    renderPagination(totalPages);
+}
+
+function renderPagination(totalPages) {
+    const container = document.getElementById('pagination-controls');
+    container.innerHTML = '';
+
+    const currentPage = state.pagination.currentPage;
+
+    // Previous button
+    const prevBtn = document.createElement('span');
+    prevBtn.className = `pag-btn${currentPage === 1 ? ' disabled' : ''}`;
+    prevBtn.innerHTML = '<i class="fa-solid fa-chevron-left"></i>';
+    if (currentPage > 1) {
+        prevBtn.addEventListener('click', () => {
+            state.pagination.currentPage--;
             renderTable();
-        }
-    });
-
-    nextBtn.addEventListener("click", () => {
-        const totalPages = Math.ceil(filteredData.length / rowsPerPage) || 1;
-        if (currentPage < totalPages) {
-            currentPage++;
-            renderTable();
-        }
-    });
-
-    // Apply filter button
-    btnApply.addEventListener("click", () => {
-        loadingOverlay.classList.remove("hidden");
-        document.querySelector(".loading-text").innerText = "Filtering data points...";
-        
-        setTimeout(() => {
-            applyFilters();
-            loadingOverlay.classList.add("hidden");
-        }, 150);
-    });
-
-    // Reset button
-    btnReset.addEventListener("click", () => {
-        loadingOverlay.classList.remove("hidden");
-        document.querySelector(".loading-text").innerText = "Resetting filters...";
-        
-        setTimeout(() => {
-            resetFilterInputs();
-            applyFilters();
-            loadingOverlay.classList.add("hidden");
-        }, 150);
-    });
-
-    // Export current filtered view to CSV
-    btnExport.addEventListener("click", () => {
-        if (filteredData.length === 0) {
-            alert("No data available to export.");
-            return;
-        }
-
-        let csvContent = "data:text/csv;charset=utf-8,";
-        csvContent += keys.join(",") + "\n";
-        
-        filteredData.forEach(row => {
-            csvContent += row.map(val => {
-                if (typeof val === 'string' && val.includes(',')) {
-                    return `"${val}"`;
-                }
-                return val;
-            }).join(",") + "\n";
         });
-        
-        const encodedUri = encodeURI(csvContent);
-        const link = document.createElement("a");
-        link.setAttribute("href", encodedUri);
-        
-        const timestamp = new Date().toISOString().substring(0, 10);
-        link.setAttribute("download", `pakistan_fire_alerts_filtered_${timestamp}.csv`);
-        document.body.appendChild(link);
-        
-        link.click();
-        document.body.removeChild(link);
+    }
+    container.appendChild(prevBtn);
+
+    // Page numbers (show max 7 pages with ellipsis)
+    const pages = [];
+    if (totalPages <= 7) {
+        for (let i = 1; i <= totalPages; i++) pages.push(i);
+    } else {
+        pages.push(1);
+        if (currentPage > 3) pages.push('...');
+
+        const start = Math.max(2, currentPage - 1);
+        const end = Math.min(totalPages - 1, currentPage + 1);
+        for (let i = start; i <= end; i++) pages.push(i);
+
+        if (currentPage < totalPages - 2) pages.push('...');
+        pages.push(totalPages);
+    }
+
+    pages.forEach(p => {
+        const btn = document.createElement('span');
+        if (p === '...') {
+            btn.className = 'pag-btn disabled';
+            btn.textContent = '...';
+        } else {
+            btn.className = `pag-btn${p === currentPage ? ' active' : ''}`;
+            btn.textContent = p;
+            if (p !== currentPage) {
+                btn.addEventListener('click', () => {
+                    state.pagination.currentPage = p;
+                    renderTable();
+                });
+            }
+        }
+        container.appendChild(btn);
     });
-});
+
+    // Next button
+    const nextBtn = document.createElement('span');
+    nextBtn.className = `pag-btn${currentPage === totalPages ? ' disabled' : ''}`;
+    nextBtn.innerHTML = '<i class="fa-solid fa-chevron-right"></i>';
+    if (currentPage < totalPages) {
+        nextBtn.addEventListener('click', () => {
+            state.pagination.currentPage++;
+            renderTable();
+        });
+    }
+    container.appendChild(nextBtn);
+}
+
+// =========================================
+// CSV Export
+// =========================================
+function exportCSV() {
+    if (state.filteredData.length === 0) {
+        alert('No data available to export.');
+        return;
+    }
+
+    const keys = window.FIRE_DATA_KEYS;
+    let csvContent = 'data:text/csv;charset=utf-8,';
+    csvContent += keys.join(',') + '\n';
+
+    state.filteredData.forEach(row => {
+        csvContent += row.map(val => {
+            if (typeof val === 'string' && val.includes(',')) {
+                return `"${val}"`;
+            }
+            return val;
+        }).join(',') + '\n';
+    });
+
+    const encodedUri = encodeURI(csvContent);
+    const link = document.createElement('a');
+    link.setAttribute('href', encodedUri);
+
+    const timestamp = new Date().toISOString().substring(0, 10);
+    link.setAttribute('download', `pakistan_fire_alerts_filtered_${timestamp}.csv`);
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+}

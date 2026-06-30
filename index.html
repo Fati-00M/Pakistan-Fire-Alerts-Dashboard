@@ -3,314 +3,325 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Pakistan Fire Alerts Dashboard (2018 - 2026)</title>
-    <meta name="description" content="Interactive geospatial analysis dashboard tracking environmental thermal anomalies, brightness, and fire radiative power in Pakistan provinces using VIIRS satellite data.">
+    <title>Pakistan Fire Alerts Dashboard (2018–2026)</title>
+    <meta name="description" content="Interactive geospatial analytics dashboard tracking fire alerts, brightness, and fire radiative power across Pakistan provinces using VIIRS satellite data.">
     
-    <!-- CSS Dependencies -->
-    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="" />
-    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet.markercluster/1.5.3/MarkerCluster.css" />
-    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet.markercluster/1.5.3/MarkerCluster.Default.css" />
-    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" />
+    <!-- Google Fonts -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=Outfit:wght@400;500;600;700;800&display=swap" rel="stylesheet">
     
-    <!-- Custom styling -->
+    <!-- FontAwesome for Icons -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    
+    <!-- Leaflet CSS -->
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" 
+          integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet.markercluster/1.5.3/MarkerCluster.css">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet.markercluster/1.5.3/MarkerCluster.Default.css">
+    
+    <!-- Custom CSS -->
     <link rel="stylesheet" href="index.css">
 </head>
 <body>
-    
-    <!-- Header -->
-    <header>
-        <div class="brand">
-            <i class="fa-solid fa-fire-flame-curved brand-icon"></i>
-            <h1>Pakistan Fire Alerts Dashboard</h1>
-            <span>VIIRS NOAA-20</span>
-        </div>
-        <div class="header-meta">
-            <div class="status-indicator">
-                <span class="status-dot"></span>
-                <span>Live Feed (2026) Enabled</span>
-            </div>
-            <span>Dataset: 2018 - 2026</span>
-        </div>
-    </header>
-
-    <!-- Dashboard Main -->
-    <div class="dashboard-container">
-        
-        <!-- Sidebar Filters -->
+    <div class="app-container">
+        <!-- Sidebar Navigation and Filters -->
         <aside class="sidebar">
-            <div class="filter-section">
-                <div class="filter-title">
-                    <span>Year Filter</span>
-                    <i class="fa-solid fa-calendar-days"></i>
+            <div class="sidebar-header">
+                <div class="logo">
+                    <i class="fa-solid fa-fire-flame-curved logo-icon"></i>
+                    <span>PyroWatch</span>
                 </div>
-                <div class="toggle-pills" id="filter-years">
-                    <!-- Years rendered by JS -->
-                </div>
+                <p class="logo-subtitle">Pakistan Fire Alerts Monitor</p>
             </div>
-
-            <div class="filter-section">
-                <div class="filter-title">
-                    <span>Location (Province)</span>
-                    <i class="fa-solid fa-map-location-dot"></i>
+            
+            <div class="sidebar-divider"></div>
+            
+            <!-- Filters Section -->
+            <div class="sidebar-section">
+                <h3 class="section-title"><i class="fa-solid fa-sliders"></i> Filters</h3>
+                
+                <!-- Province Selection -->
+                <div class="filter-group">
+                    <label for="province-select">Province / Territory</label>
+                    <select id="province-select">
+                        <option value="all">All Provinces</option>
+                    </select>
                 </div>
-                <div class="toggle-pills" id="filter-provinces">
-                    <!-- Provinces rendered by JS -->
+                
+                <!-- District Selection -->
+                <div class="filter-group">
+                    <label for="district-select">District</label>
+                    <select id="district-select">
+                        <option value="all">All Districts</option>
+                    </select>
                 </div>
-            </div>
-
-            <div class="filter-section">
-                <div class="filter-title">
-                    <span>District Options</span>
-                    <i class="fa-solid fa-tree-city"></i>
-                </div>
-                <div class="dropdown-container">
-                    <button class="dropdown-btn" id="district-dropdown-btn">
-                        <span>All Districts</span>
-                        <i class="fa-solid fa-chevron-down"></i>
-                    </button>
-                    <div class="dropdown-content" id="district-dropdown-content">
-                        <div class="dropdown-search-wrapper">
-                            <input type="text" id="district-search" class="dropdown-search" placeholder="Search districts...">
-                        </div>
-                        <div class="dropdown-items" id="filter-districts">
-                            <!-- Districts rendered by JS -->
-                        </div>
+                
+                <!-- Year Range -->
+                <div class="filter-group">
+                    <label>Year Range</label>
+                    <div class="range-inputs">
+                        <select id="year-start"></select>
+                        <span>to</span>
+                        <select id="year-end"></select>
                     </div>
                 </div>
-            </div>
-
-            <div class="filter-section">
-                <div class="filter-title">
-                    <span>Confidence Level</span>
-                    <i class="fa-solid fa-shield-halved"></i>
-                </div>
-                <div class="toggle-pills" id="filter-confidence">
-                    <label class="pill-label checked"><input type="checkbox" value="h" checked> High</label>
-                    <label class="pill-label checked"><input type="checkbox" value="n" checked> Nominal</label>
-                    <label class="pill-label checked"><input type="checkbox" value="l" checked> Low</label>
-                </div>
-            </div>
-
-            <div class="filter-section">
-                <div class="filter-title">
-                    <span>Fire Radiative Power (FRP)</span>
-                    <i class="fa-solid fa-bolt"></i>
-                </div>
-                <div class="slider-container">
-                    <div class="slider-values">
-                        <span>Min (MW)</span>
-                        <span>Max (MW)</span>
-                    </div>
-                    <div class="slider-inputs">
-                        <input type="number" id="frp-min-num" class="num-input" min="0" max="250" value="0">
-                        <input type="range" id="frp-min" min="0" max="250" value="0">
-                        <span class="range-connector">-</span>
-                        <input type="range" id="frp-max" min="0" max="250" value="250">
-                        <input type="number" id="frp-max-num" class="num-input" min="0" max="250" value="250">
+                
+                <!-- Confidence Level -->
+                <div class="filter-group">
+                    <label>Confidence Level</label>
+                    <div class="confidence-pills" id="filter-confidence">
+                        <label class="pill-label checked"><input type="checkbox" value="h" checked> High</label>
+                        <label class="pill-label checked"><input type="checkbox" value="n" checked> Nominal</label>
+                        <label class="pill-label checked"><input type="checkbox" value="l" checked> Low</label>
                     </div>
                 </div>
-            </div>
-
-            <div class="filter-section">
-                <div class="filter-title">
-                    <span>Sensor Brightness (I4)</span>
-                    <i class="fa-solid fa-temperature-high"></i>
-                </div>
-                <div class="slider-container">
-                    <div class="slider-values">
-                        <span>Min (Kelvin)</span>
-                        <span>Max (Kelvin)</span>
+                
+                <!-- FRP Slider -->
+                <div class="filter-group">
+                    <div class="slider-label-wrapper">
+                        <label for="frp-slider">Min FRP (Intensity)</label>
+                        <span class="slider-val" id="frp-val">0 MW</span>
                     </div>
-                    <div class="slider-inputs">
-                        <input type="number" id="bright-min-num" class="num-input" min="290" max="370" value="290">
-                        <input type="range" id="bright-min" min="290" max="370" value="290">
-                        <span class="range-connector">-</span>
-                        <input type="range" id="bright-max" min="290" max="370" value="370">
-                        <input type="number" id="bright-max-num" class="num-input" min="290" max="370" value="370">
+                    <input type="range" id="frp-slider" min="0" max="100" value="0" step="1" class="custom-slider">
+                    <div class="slider-ticks">
+                        <span>0</span>
+                        <span>50</span>
+                        <span>100 MW</span>
+                    </div>
+                </div>
+                
+                <!-- Brightness Slider -->
+                <div class="filter-group">
+                    <div class="slider-label-wrapper">
+                        <label for="bright-slider">Min Brightness (I4)</label>
+                        <span class="slider-val" id="bright-val">290 K</span>
+                    </div>
+                    <input type="range" id="bright-slider" min="290" max="370" value="290" step="1" class="custom-slider">
+                    <div class="slider-ticks">
+                        <span>290 K</span>
+                        <span>330 K</span>
+                        <span>370 K</span>
                     </div>
                 </div>
             </div>
-
-            <div class="filter-section">
-                <div class="filter-title">
-                    <span>Bright T31 (I5 Band)</span>
-                    <i class="fa-solid fa-sun"></i>
-                </div>
-                <div class="slider-container">
-                    <div class="slider-values">
-                        <span>Min (Kelvin)</span>
-                        <span>Max (Kelvin)</span>
-                    </div>
-                    <div class="slider-inputs">
-                        <input type="number" id="t31-min-num" class="num-input" min="250" max="370" value="250">
-                        <input type="range" id="t31-min" min="250" max="370" value="250">
-                        <span class="range-connector">-</span>
-                        <input type="range" id="t31-max" min="250" max="370" value="370">
-                        <input type="number" id="t31-max-num" class="num-input" min="250" max="370" value="370">
-                    </div>
+            
+            <div class="sidebar-divider"></div>
+            
+            <!-- Sort Section -->
+            <div class="sidebar-section" style="flex-grow: 0; padding-top: 16px; padding-bottom: 16px;">
+                <h3 class="section-title"><i class="fa-solid fa-sort"></i> Table Sorting</h3>
+                <div class="filter-group" style="margin-bottom: 0;">
+                    <label for="table-sort-by">Sort By</label>
+                    <select id="table-sort-by">
+                        <option value="date-desc">Date (Newest first)</option>
+                        <option value="date-asc">Date (Oldest first)</option>
+                        <option value="frp-desc">FRP (High to Low)</option>
+                        <option value="frp-asc">FRP (Low to High)</option>
+                        <option value="bright-desc">Brightness (High to Low)</option>
+                    </select>
                 </div>
             </div>
-
-            <div class="filter-section">
-                <div class="filter-title">
-                    <span>Scan Ratio</span>
-                    <i class="fa-solid fa-satellite"></i>
-                </div>
-                <div class="slider-container">
-                    <div class="slider-values">
-                        <span>Min (Ratio)</span>
-                        <span>Max (Ratio)</span>
-                    </div>
-                    <div class="slider-inputs">
-                        <input type="number" id="scan-min-num" class="num-input" min="0.3" max="0.8" step="0.05" value="0.3">
-                        <input type="range" id="scan-min" min="0.3" max="0.8" step="0.01" value="0.3">
-                        <span class="range-connector">-</span>
-                        <input type="range" id="scan-max" min="0.3" max="0.8" step="0.01" value="0.8">
-                        <input type="number" id="scan-max-num" class="num-input" min="0.3" max="0.8" step="0.05" value="0.8">
-                    </div>
-                </div>
-            </div>
-
-            <div class="sidebar-actions">
-                <button id="btn-apply" class="btn btn-primary"><i class="fa-solid fa-filter"></i> Apply Filters</button>
-                <button id="btn-reset" class="btn btn-secondary"><i class="fa-solid fa-rotate-left"></i> Reset Defaults</button>
+            
+            <div class="sidebar-footer">
+                <p>Data Source: VIIRS NOAA-20 (J1V-C2) · FIRMS NASA · 2018–2026</p>
             </div>
         </aside>
 
-        <!-- Main Dashboard View -->
+        <!-- Main Content Pane -->
         <main class="main-content">
-            
-            <!-- KPI Cards -->
-            <div class="metrics-grid">
-                <div class="metric-card" id="metric-total-fires">
-                    <div class="metric-icon"><i class="fa-solid fa-circle-exclamation"></i></div>
-                    <div class="metric-details">
-                        <span class="metric-label">Total Fire Alerts</span>
-                        <span class="metric-value" id="kpi-total">0</span>
-                    </div>
+            <!-- Header -->
+            <header class="main-header">
+                <div class="header-text">
+                    <h1>Fire Alerts Dashboard</h1>
+                    <p class="text-secondary">Tracking thermal anomalies, fire intensity, and spatiotemporal fire patterns across Pakistan</p>
                 </div>
-                
-                <div class="metric-card" id="metric-max-frp">
-                    <div class="metric-icon"><i class="fa-solid fa-fire"></i></div>
-                    <div class="metric-details">
-                        <span class="metric-label">Max Radiative Power</span>
-                        <span class="metric-value" id="kpi-max-frp">0.0 MW</span>
-                    </div>
+                <div class="header-actions">
+                    <button id="btn-export" class="btn btn-primary">
+                        <i class="fa-solid fa-file-export"></i> Export Active Data
+                    </button>
                 </div>
-                
-                <div class="metric-card" id="metric-avg-brightness">
-                    <div class="metric-icon"><i class="fa-solid fa-temperature-full"></i></div>
-                    <div class="metric-details">
-                        <span class="metric-label">Mean Fire Temp</span>
-                        <span class="metric-value" id="kpi-avg-bright">0.0 K</span>
-                    </div>
-                </div>
-                
-                <div class="metric-card" id="metric-active-province">
-                    <div class="metric-icon"><i class="fa-solid fa-location-arrow"></i></div>
-                    <div class="metric-details">
-                        <span class="metric-label">Most Active Location</span>
-                        <span class="metric-value" id="kpi-top-province">N/A</span>
-                    </div>
-                </div>
-            </div>
+            </header>
 
-            <!-- Visualizations Grid (Map & Charts) -->
-            <div class="vis-grid">
-                
-                <!-- Map Card -->
-                <div class="card" id="map-card">
+            <!-- KPI Cards Row -->
+            <section class="kpi-grid">
+                <!-- Card 1: Total Fires -->
+                <div class="kpi-card" id="kpi-total-fires">
+                    <div class="kpi-icon-wrapper fire-count-icon">
+                        <i class="fa-solid fa-circle-exclamation"></i>
+                    </div>
+                    <div class="kpi-content">
+                        <p class="kpi-label">Total Fire Alerts</p>
+                        <h3 class="kpi-value" id="val-total-fires">-</h3>
+                        <p class="kpi-trend text-secondary" id="val-total-fires-sub">-</p>
+                    </div>
+                </div>
+
+                <!-- Card 2: Max FRP -->
+                <div class="kpi-card" id="kpi-max-frp">
+                    <div class="kpi-icon-wrapper frp-icon">
+                        <i class="fa-solid fa-fire"></i>
+                    </div>
+                    <div class="kpi-content">
+                        <p class="kpi-label">Max Radiative Power</p>
+                        <h3 class="kpi-value" id="val-max-frp">-</h3>
+                        <p class="kpi-trend text-danger" id="val-max-frp-sub">-</p>
+                    </div>
+                </div>
+
+                <!-- Card 3: Avg Brightness -->
+                <div class="kpi-card" id="kpi-avg-brightness">
+                    <div class="kpi-icon-wrapper brightness-icon">
+                        <i class="fa-solid fa-temperature-full"></i>
+                    </div>
+                    <div class="kpi-content">
+                        <p class="kpi-label">Mean Fire Temperature</p>
+                        <h3 class="kpi-value" id="val-avg-brightness">-</h3>
+                        <p class="kpi-trend text-secondary" id="val-avg-brightness-sub">-</p>
+                    </div>
+                </div>
+
+                <!-- Card 4: Most Active Province -->
+                <div class="kpi-card" id="kpi-top-province">
+                    <div class="kpi-icon-wrapper province-icon">
+                        <i class="fa-solid fa-map-location-dot"></i>
+                    </div>
+                    <div class="kpi-content">
+                        <p class="kpi-label">Most Active Province</p>
+                        <h3 class="kpi-value text-truncate" id="val-top-province">-</h3>
+                        <p class="kpi-trend text-secondary" id="val-top-province-sub">-</p>
+                    </div>
+                </div>
+            </section>
+
+            <!-- Dashboard Visual Layout (Map & Charts) -->
+            <section class="dashboard-grid">
+                <!-- Interactive Leaflet Map -->
+                <div class="grid-card col-span-2 row-span-2 map-card">
                     <div class="card-header">
-                        <div class="card-title">
-                            <i class="fa-solid fa-earth-asia"></i>
-                            <span>Geospatial Fire Distribution Map</span>
+                        <div class="card-title-group">
+                            <h2 class="card-title">Fire Alert Distribution Map</h2>
+                            <p class="card-subtitle">Geospatial fire distribution with cluster & heatmap views</p>
                         </div>
-                        <div class="card-actions">
+                        <div class="map-actions">
                             <button id="toggle-cluster" class="map-toggler active"><i class="fa-solid fa-cubes"></i> Clusters</button>
-                            <button id="toggle-heat" class="map-toggler"><i class="fa-solid fa-fire-alt"></i> Heatmap</button>
+                            <button id="toggle-heat" class="map-toggler"><i class="fa-solid fa-fire-flame-simple"></i> Heatmap</button>
                         </div>
                     </div>
                     <div class="card-body">
-                        <div id="map-container"></div>
+                        <div id="map"></div>
                     </div>
                 </div>
 
-                <!-- Charts Card -->
-                <div class="card" id="charts-card">
+                <!-- Chart 1: Fire Count Trend -->
+                <div class="grid-card col-span-1">
                     <div class="card-header">
-                        <div class="card-title">
-                            <i class="fa-solid fa-chart-simple"></i>
-                            <span>Data Analysis & Trends</span>
+                        <div class="card-title-group">
+                            <h2 class="card-title">Yearly Fire Alert Trend</h2>
+                            <p class="card-subtitle">Annual fire count over time</p>
                         </div>
                     </div>
-                    <div class="card-body">
-                        <div class="charts-container">
-                            <div>
-                                <h4 style="font-size: 0.85rem; color: var(--text-secondary); margin-bottom: 0.5rem; font-family: var(--font-heading);"><i class="fa-solid fa-chart-line" style="color: var(--accent-orange); margin-right: 0.3rem;"></i> Fire Counts Over Time</h4>
-                                <div class="chart-wrapper">
-                                    <canvas id="trendChart"></canvas>
-                                </div>
-                            </div>
-                            <div>
-                                <h4 style="font-size: 0.85rem; color: var(--text-secondary); margin-bottom: 0.5rem; font-family: var(--font-heading);"><i class="fa-solid fa-globe" style="color: var(--accent-red); margin-right: 0.3rem;"></i> Fires by Province</h4>
-                                <div class="chart-wrapper">
-                                    <canvas id="provinceChart"></canvas>
-                                </div>
-                            </div>
-                            <div>
-                                <h4 style="font-size: 0.85rem; color: var(--text-secondary); margin-bottom: 0.5rem; font-family: var(--font-heading);"><i class="fa-solid fa-chart-gantt" style="color: var(--accent-yellow); margin-right: 0.3rem;"></i> Intensity Profile (Brightness vs FRP)</h4>
-                                <div class="chart-wrapper">
-                                    <canvas id="scatterChart"></canvas>
-                                </div>
-                            </div>
-                        </div>
+                    <div class="card-body chart-container">
+                        <div id="chart-yearly-trend"></div>
                     </div>
                 </div>
 
-            </div>
-
-            <!-- Details Table Section -->
-            <div class="bottom-grid">
-                <div class="card" id="table-card">
+                <!-- Chart 2: Province Breakdown -->
+                <div class="grid-card col-span-1">
                     <div class="card-header">
-                        <div class="card-title">
-                            <i class="fa-solid fa-list-check"></i>
-                            <span>Detailed Fire Point Register</span>
-                        </div>
-                        <div class="card-actions">
-                            <button id="btn-export" class="btn-sm"><i class="fa-solid fa-file-csv"></i> Export CSV</button>
+                        <div class="card-title-group">
+                            <h2 class="card-title">Fires by Province</h2>
+                            <p class="card-subtitle">Comparative fire count across provinces</p>
                         </div>
                     </div>
-                    <div class="card-body">
-                        <div class="table-wrapper">
-                            <table id="fire-register-table">
-                                <thead>
-                                    <tr>
-                                        <th>Date</th>
-                                        <th>Province</th>
-                                        <th>District</th>
-                                        <th>FRP (Intensity)</th>
-                                        <th>Brightness</th>
-                                        <th>Bright T31</th>
-                                        <th>Confidence</th>
-                                    </tr>
-                                </thead>
-                                <tbody id="table-body">
-                                    <!-- Table rows rendered by JS -->
-                                </tbody>
-                            </table>
+                    <div class="card-body chart-container">
+                        <div id="chart-province"></div>
+                    </div>
+                </div>
+
+                <!-- Chart 3: Intensity Heatmap Matrix (Year vs FRP Bracket) -->
+                <div class="grid-card col-span-2 matrix-card">
+                    <div class="card-header">
+                        <div class="card-title-group">
+                            <h2 class="card-title">Fire Intensity Matrix (Year × FRP Bracket)</h2>
+                            <p class="card-subtitle">Interactive matrix showing fire count concentration by year and intensity bracket</p>
                         </div>
-                        <div class="table-footer">
-                            <span id="page-info">Page 1 of 1</span>
-                            <div class="pagination-controls">
-                                <button id="prev-page" class="btn-sm" disabled><i class="fa-solid fa-chevron-left"></i> Prev</button>
-                                <button id="next-page" class="btn-sm" disabled>Next <i class="fa-solid fa-chevron-right"></i></button>
+                    </div>
+                    <div class="card-body chart-container matrix-container">
+                        <div id="chart-heatmap-matrix"></div>
+                    </div>
+                </div>
+
+                <!-- Chart 4: Top 10 Districts -->
+                <div class="grid-card col-span-1">
+                    <div class="card-header">
+                        <div class="card-title-group">
+                            <h2 class="card-title">Top 10 Affected Districts</h2>
+                            <p class="card-subtitle">Districts with the most fire alerts</p>
+                        </div>
+                    </div>
+                    <div class="card-body chart-container">
+                        <div id="chart-district"></div>
+                    </div>
+                </div>
+
+                <!-- Chart 5: Confidence Breakdown -->
+                <div class="grid-card col-span-1">
+                    <div class="card-header">
+                        <div class="card-title-group">
+                            <h2 class="card-title">Confidence Level Breakdown</h2>
+                            <p class="card-subtitle">Distribution by alert confidence level</p>
+                        </div>
+                    </div>
+                    <div class="card-body chart-container">
+                        <div id="chart-confidence"></div>
+                    </div>
+                </div>
+            </section>
+
+            <!-- Detailed Data Table Section -->
+            <section class="table-section">
+                <div class="grid-card">
+                    <div class="card-header table-header-flex">
+                        <div class="card-title-group">
+                            <h2 class="card-title">Detailed Fire Point Register</h2>
+                            <p class="card-subtitle" id="table-subtitle">Showing filtered fire alert data</p>
+                        </div>
+                        <div class="table-actions">
+                            <div class="search-box">
+                                <i class="fa-solid fa-magnifying-glass search-icon"></i>
+                                <input type="text" id="table-search" placeholder="Search province or district...">
                             </div>
                         </div>
                     </div>
+                    <div class="card-body no-padding table-responsive">
+                        <table class="data-table">
+                            <thead>
+                                <tr>
+                                    <th class="sortable" data-sort="date">Date <i class="fa-solid fa-sort-numeric-down-alt th-sort-icon"></i></th>
+                                    <th class="sortable" data-sort="prov">Province <i class="fa-solid fa-sort th-sort-icon"></i></th>
+                                    <th class="sortable" data-sort="dist">District <i class="fa-solid fa-sort th-sort-icon"></i></th>
+                                    <th class="sortable" data-sort="frp">FRP (MW) <i class="fa-solid fa-sort th-sort-icon"></i></th>
+                                    <th class="sortable" data-sort="bright">Brightness (K) <i class="fa-solid fa-sort th-sort-icon"></i></th>
+                                    <th class="sortable" data-sort="t31">Bright T31 (K) <i class="fa-solid fa-sort th-sort-icon"></i></th>
+                                    <th>Confidence</th>
+                                </tr>
+                            </thead>
+                            <tbody id="table-body">
+                                <!-- Populated dynamically -->
+                            </tbody>
+                        </table>
+                    </div>
+                    <div class="table-footer">
+                        <div class="pagination-info">
+                            Showing <span id="pag-start">0</span> to <span id="pag-end">0</span> of <span id="pag-total">0</span> entries
+                        </div>
+                        <div class="pagination-controls" id="pagination-controls">
+                            <!-- Populated dynamically -->
+                        </div>
+                    </div>
                 </div>
-            </div>
-
+            </section>
         </main>
     </div>
 
@@ -320,14 +331,19 @@
         <div class="loading-text">Initializing fire datasets...</div>
     </div>
 
-    <!-- Leaflet & Plugin JS Dependencies -->
-    <script src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+    <!-- Leaflet JS -->
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" 
+            integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet.markercluster/1.5.3/leaflet.markercluster.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/leaflet.heat@0.2.0/dist/leaflet-heat.js"></script>
-    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    
+    <!-- ApexCharts CDN -->
+    <script src="https://cdn.jsdelivr.net/npm/apexcharts"></script>
 
-    <!-- Project JS Files -->
+    <!-- Data JS -->
     <script src="data.js"></script>
+
+    <!-- App JS -->
     <script src="dashboard.js"></script>
 </body>
 </html>
