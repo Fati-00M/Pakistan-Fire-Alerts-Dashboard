@@ -2,8 +2,6 @@ import csv
 import os
 import json
 import pandas as pd
-import geopandas as gpd
-from shapely.geometry import Point
 from datetime import datetime
 
 def parse_date(date_str):
@@ -15,16 +13,15 @@ def parse_date(date_str):
             continue
     return None, None
 
-def process_data_geospatial():
+def process_data():
     archive_path = 'fire_archive_province.csv'
     recent_path = 'recent_fire_pts.csv'
-    shp_path = r"d:\Climate Change data\Pakistan map shape files\pak_admin_boundaries.shp\pak_admin2.shp"
     output_js_path = 'data.js'
     
     print("Loading fire datasets...")
     rows = []
     
-    # Read archive
+    # Read archive CSV (has adm1_name, adm2_name columns directly)
     if os.path.exists(archive_path):
         with open(archive_path, 'r', encoding='utf-8') as f:
             reader = csv.DictReader(f)
@@ -38,10 +35,11 @@ def process_data_geospatial():
                     'frp': float(r['frp']) if r['frp'] else 0.0,
                     'confidence': r['confidence'].lower().strip() if r['confidence'] else 'h',
                     'scan': float(r['scan']) if r['scan'] else 0.0,
-                    'csv_name': r['name'].strip() if r['name'] else 'Unknown'
+                    'province': r.get('adm1_name', '').strip() if r.get('adm1_name') else 'Unknown',
+                    'district': r.get('adm2_name', '').strip() if r.get('adm2_name') else 'Other/Border'
                 })
     
-    # Read recent
+    # Read recent CSV
     if os.path.exists(recent_path):
         with open(recent_path, 'r', encoding='utf-8') as f:
             reader = csv.DictReader(f)
@@ -55,36 +53,32 @@ def process_data_geospatial():
                     'frp': float(r['frp']) if r['frp'] else 0.0,
                     'confidence': r['confidence'].lower().strip() if r['confidence'] else 'n',
                     'scan': float(r['scan']) if r['scan'] else 0.0,
-                    'csv_name': r['name'].strip() if r['name'] else 'Unknown'
+                    'province': r.get('adm1_name', '').strip() if r.get('adm1_name') else 'Unknown',
+                    'district': r.get('adm2_name', '').strip() if r.get('adm2_name') else 'Other/Border'
                 })
                 
-    df_fires = pd.DataFrame(rows)
-    print(f"Total raw fires loaded: {len(df_fires)}")
+    df = pd.DataFrame(rows)
+    print(f"Total raw fires loaded: {len(df)}")
     
-    # Create GeoDataFrame
-    print("Creating fire points geometry...")
-    geometry = [Point(xy) for xy in zip(df_fires['longitude'], df_fires['latitude'])]
-    gdf_fires = gpd.GeoDataFrame(df_fires, geometry=geometry, crs="EPSG:4326")
+    # Clean province names
+    province_map = {
+        'Sindh': 'Sindh',
+        'Sind': 'Sindh',
+        'Khyber Pakhtunkhwa': 'Khyber Pakhtunkhwa',
+        'K.P.': 'Khyber Pakhtunkhwa',
+        'Balochistan': 'Balochistan',
+        'Baluchistan': 'Balochistan',
+        'Punjab': 'Punjab',
+        'Azad Kashmir': 'Azad Kashmir',
+        'Islamabad': 'Islamabad (FCT)',
+        'F.C.T.': 'Islamabad (FCT)',
+        'Gilgit-Baltistan': 'Gilgit-Baltistan',
+        'Northern Areas': 'Gilgit-Baltistan'
+    }
     
-    # Load districts shapefile
-    print("Loading Pakistan districts shapefile...")
-    gdf_districts = gpd.read_file(shp_path)
-    
-    # Align CRS just in case
-    if gdf_districts.crs != gdf_fires.crs:
-        print("Converting shapefile CRS to EPSG:4326...")
-        gdf_districts = gdf_districts.to_crs(epsg=4326)
-        
-    # Spatial join
-    print("Performing spatial join (fire points -> districts)...")
-    # Keep only useful columns from shapefile: adm2_name (district), adm1_name (province)
-    gdf_districts_subset = gdf_districts[['adm2_name', 'adm1_name', 'geometry']]
-    joined = gpd.sjoin(gdf_fires, gdf_districts_subset, how='left', predicate='intersects')
-    
-    # Post-process columns
     combined_data = []
-    print("Post-processing joined data...")
-    for idx, row in joined.iterrows():
+    print("Processing rows...")
+    for _, row in df.iterrows():
         lat = float(row['latitude'])
         lon = float(row['longitude'])
         date_str, year = parse_date(row['acq_date'])
@@ -96,27 +90,8 @@ def process_data_geospatial():
         frp = float(row['frp'])
         confidence = row['confidence']
         scan = float(row['scan'])
-        
-        # Determine province and district from spatial join with fallback
-        province = row['adm1_name'] if pd.notna(row['adm1_name']) else row['csv_name']
-        district = row['adm2_name'] if pd.notna(row['adm2_name']) else "Other/Border"
-        
-        # Clean province names to match standard representation
-        province_map = {
-            'Sindh': 'Sindh',
-            'Sind': 'Sindh',
-            'Khyber Pakhtunkhwa': 'Khyber Pakhtunkhwa',
-            'K.P.': 'Khyber Pakhtunkhwa',
-            'Balochistan': 'Balochistan',
-            'Baluchistan': 'Balochistan',
-            'Punjab': 'Punjab',
-            'Azad Kashmir': 'Azad Kashmir',
-            'Islamabad': 'Islamabad (FCT)',
-            'F.C.T.': 'Islamabad (FCT)',
-            'Gilgit-Baltistan': 'Gilgit-Baltistan',
-            'Northern Areas': 'Gilgit-Baltistan'
-        }
-        province = province_map.get(province, province)
+        province = province_map.get(row['province'], row['province'])
+        district = row['district'] if row['district'] else 'Other/Border'
         
         combined_data.append([
             lat, lon, date_str, brightness, bright_t31, frp, confidence, scan, province, district
@@ -134,7 +109,7 @@ def process_data_geospatial():
         json.dump(combined_data, f)
         f.write(";\n")
         
-    print("Done! Data compilation with districts complete.")
+    print("Done! Data compilation complete.")
 
 if __name__ == '__main__':
-    process_data_geospatial()
+    process_data()

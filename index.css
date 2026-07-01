@@ -272,6 +272,85 @@ select:focus {
     padding: 0 2px;
 }
 
+/* Date Search Input */
+.date-search-wrapper {
+    position: relative;
+    display: flex;
+    align-items: center;
+}
+
+.date-search-icon {
+    position: absolute;
+    left: 14px;
+    color: var(--accent-fire);
+    font-size: 14px;
+    pointer-events: none;
+    z-index: 1;
+}
+
+.date-input {
+    width: 100%;
+    background-color: var(--bg-input);
+    border: 1px solid var(--border-color);
+    color: var(--text-primary);
+    padding: 10px 40px 10px 38px;
+    border-radius: 6px;
+    font-family: inherit;
+    font-size: 14px;
+    outline: none;
+    cursor: pointer;
+    transition: var(--transition-fast);
+    color-scheme: dark;
+}
+
+.date-input:hover {
+    border-color: var(--text-secondary);
+}
+
+.date-input:focus {
+    border-color: var(--border-focus);
+    box-shadow: 0 0 0 3px rgba(249, 115, 22, 0.15);
+}
+
+.date-input::-webkit-calendar-picker-indicator {
+    filter: invert(0.7) sepia(1) saturate(5) hue-rotate(350deg);
+    cursor: pointer;
+    opacity: 0;
+    position: absolute;
+    right: 0;
+    width: 100%;
+    height: 100%;
+}
+
+.date-clear-btn {
+    position: absolute;
+    right: 10px;
+    background: none;
+    border: none;
+    color: var(--text-muted);
+    font-size: 14px;
+    cursor: pointer;
+    padding: 4px 6px;
+    border-radius: 4px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    transition: var(--transition-fast);
+    opacity: 0;
+    pointer-events: none;
+    z-index: 1;
+}
+
+.date-clear-btn.visible {
+    opacity: 1;
+    pointer-events: auto;
+}
+
+.date-clear-btn:hover {
+    color: var(--accent-danger);
+    background-color: rgba(239, 68, 68, 0.1);
+}
+
 /* Confidence Pill Toggles */
 .confidence-pills {
     display: flex;

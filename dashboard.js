@@ -11,6 +11,7 @@ let state = {
         district: 'all',
         yearStart: 2018,
         yearEnd: 2026,
+        specificDate: null,
         confidence: ['h', 'n', 'l'],
         minFrp: 0,
         minBrightness: 290
@@ -237,6 +238,26 @@ function setupEventListeners() {
         state.filters.minBrightness = parseFloat(e.target.value);
     });
     brightSlider.addEventListener('change', () => {
+        state.pagination.currentPage = 1;
+        updateDashboard();
+    });
+
+    // Date Search
+    const dateInput = document.getElementById('date-search');
+    const dateClearBtn = document.getElementById('date-clear');
+
+    dateInput.addEventListener('change', (e) => {
+        const val = e.target.value; // YYYY-MM-DD or empty
+        state.filters.specificDate = val || null;
+        dateClearBtn.classList.toggle('visible', !!val);
+        state.pagination.currentPage = 1;
+        updateDashboard();
+    });
+
+    dateClearBtn.addEventListener('click', () => {
+        dateInput.value = '';
+        state.filters.specificDate = null;
+        dateClearBtn.classList.remove('visible');
         state.pagination.currentPage = 1;
         updateDashboard();
     });
@@ -631,9 +652,12 @@ function updateDashboard() {
     const data = window.FIRE_DATA;
     const { province, district, yearStart, yearEnd, confidence, minFrp, minBrightness } = state.filters;
 
+    const specificDate = state.filters.specificDate;
+
     state.filteredData = data.filter(d => {
         const yr = parseInt(d[2].substring(0, 4));
         if (yr < yearStart || yr > yearEnd) return false;
+        if (specificDate && d[2] !== specificDate) return false;
         if (province !== 'all' && d[8] !== province) return false;
         if (district !== 'all' && d[9] !== district) return false;
         if (!confidence.includes(d[6])) return false;
