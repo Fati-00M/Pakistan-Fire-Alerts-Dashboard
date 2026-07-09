@@ -477,133 +477,17 @@ function initCharts() {
         tooltip: { theme: 'dark' }
     };
 
-    // 1. Yearly Trend Chart (Area)
-    state.charts.trend = new ApexCharts(document.getElementById('chart-yearly-trend'), {
-        ...commonChartOptions,
-        chart: {
-            ...commonChartOptions.chart,
-            type: 'area',
-            height: '100%',
-            animations: { enabled: true }
-        },
-        colors: ['#f97316'],
-        fill: {
-            type: 'gradient',
-            gradient: {
-                shadeIntensity: 1,
-                opacityFrom: 0.45,
-                opacityTo: 0.05,
-                stops: [0, 90, 100]
-            }
-        },
-        stroke: { curve: 'smooth', width: 3 },
-        dataLabels: { enabled: false },
-        series: [{ name: 'Fire Count', data: [] }],
-        xaxis: { categories: [], labels: { rotate: -45 } },
-        yaxis: {
-            title: { text: 'Fire Alerts' },
-            labels: {
-                formatter: (val) => val.toLocaleString(undefined, { maximumFractionDigits: 0 })
-            }
-        }
-    });
-    state.charts.trend.render();
+    // Trend chart is created fresh in updateTrendChart()
+    // (destroy-and-recreate pattern for reliable axis update)
 
-    // 2. Province Comparison Chart (Horizontal Bar)
-    state.charts.province = new ApexCharts(document.getElementById('chart-province'), {
-        ...commonChartOptions,
-        chart: {
-            ...commonChartOptions.chart,
-            type: 'bar',
-            height: '100%'
-        },
-        colors: ['#ef4444'],
-        plotOptions: {
-            bar: {
-                borderRadius: 4,
-                horizontal: true,
-                barHeight: '60%'
-            }
-        },
-        dataLabels: { enabled: false },
-        series: [{ name: 'Fire Count', data: [] }],
-        xaxis: {
-            labels: {
-                formatter: (val) => val.toLocaleString(undefined, { maximumFractionDigits: 0 })
-            }
-        },
-        yaxis: { categories: [] }
-    });
-    state.charts.province.render();
+    // Province chart is created fresh in updateProvinceChart()
+    // (destroy-and-recreate pattern for reliable category label rendering)
 
-    // 3. Heatmap Matrix (Year × FRP Bracket)
-    state.charts.matrix = new ApexCharts(document.getElementById('chart-heatmap-matrix'), {
-        ...commonChartOptions,
-        chart: {
-            ...commonChartOptions.chart,
-            type: 'heatmap',
-            height: '100%'
-        },
-        dataLabels: { enabled: false },
-        colors: ['#f97316'],
-        plotOptions: {
-            heatmap: {
-                radius: 2,
-                enableShades: true,
-                shadeIntensity: 0.5,
-                colorScale: {
-                    ranges: [
-                        { from: 0, to: 0, color: '#161b22', name: 'No Fires' },
-                        { from: 1, to: 50, color: '#1e3a2f', name: 'Very Low (<50)' },
-                        { from: 51, to: 200, color: '#f59e0b', name: 'Low (51-200)' },
-                        { from: 201, to: 1000, color: '#f97316', name: 'Moderate (201-1000)' },
-                        { from: 1001, to: 100000, color: '#ef4444', name: 'Severe (>1000)' }
-                    ]
-                }
-            }
-        },
-        series: [],
-        xaxis: {
-            type: 'category',
-            labels: { rotate: -45 }
-        },
-        yaxis: {
-            title: { text: 'FRP Intensity Bracket' }
-        },
-        tooltip: {
-            y: {
-                formatter: (val) => `${val.toLocaleString()} fire alerts`
-            }
-        }
-    });
-    state.charts.matrix.render();
+    // Heatmap matrix is created fresh in updateHeatmapMatrix()
+    // (destroy-and-recreate pattern for reliable year column update)
 
-    // 4. Top 10 Districts Chart (Horizontal Bar)
-    state.charts.district = new ApexCharts(document.getElementById('chart-district'), {
-        ...commonChartOptions,
-        chart: {
-            ...commonChartOptions.chart,
-            type: 'bar',
-            height: '100%'
-        },
-        colors: ['#f59e0b'],
-        plotOptions: {
-            bar: {
-                borderRadius: 4,
-                horizontal: true,
-                barHeight: '70%'
-            }
-        },
-        dataLabels: { enabled: false },
-        series: [{ name: 'Fire Count', data: [] }],
-        xaxis: {
-            labels: {
-                formatter: (val) => val.toLocaleString(undefined, { maximumFractionDigits: 0 })
-            }
-        },
-        yaxis: { categories: [] }
-    });
-    state.charts.district.render();
+    // District chart is created fresh in updateDistrictChart()
+    // (destroy-and-recreate pattern for reliable category label rendering)
 
     // 5. Confidence Breakdown Chart (Donut)
     state.charts.confidence = new ApexCharts(document.getElementById('chart-confidence'), {
@@ -745,8 +629,60 @@ function updateTrendChart() {
     const years = Object.keys(dataMap).sort();
     const values = years.map(y => dataMap[y]);
 
-    state.charts.trend.updateOptions({ xaxis: { categories: years } });
-    state.charts.trend.updateSeries([{ name: 'Fire Count', data: values }]);
+    // Destroy and recreate to guarantee axis and tooltip update
+    if (state.charts.trend) {
+        state.charts.trend.destroy();
+        state.charts.trend = null;
+    }
+
+    state.charts.trend = new ApexCharts(document.getElementById('chart-yearly-trend'), {
+        theme: { mode: 'dark' },
+        chart: {
+            foreColor: '#8b949e',
+            background: 'transparent',
+            toolbar: { show: false },
+            fontFamily: 'Inter, sans-serif',
+            type: 'area',
+            height: '100%',
+            animations: { enabled: false }
+        },
+        grid: { borderColor: '#21262d', strokeDashArray: 4 },
+        colors: ['#f97316'],
+        fill: {
+            type: 'gradient',
+            gradient: {
+                shadeIntensity: 1,
+                opacityFrom: 0.45,
+                opacityTo: 0.05,
+                stops: [0, 90, 100]
+            }
+        },
+        stroke: { curve: 'smooth', width: 3 },
+        dataLabels: { enabled: false },
+        series: [{ name: 'Fire Count', data: values }],
+        xaxis: {
+            categories: years,
+            title: { text: 'Year' },
+            labels: { rotate: -45 }
+        },
+        yaxis: {
+            title: { text: 'Number of Fires' },
+            labels: {
+                formatter: (val) => {
+                    const n = Number(val);
+                    if (isNaN(n)) return val;
+                    return n >= 1000 ? (n / 1000).toFixed(1).replace(/\.0$/, '') + 'k' : Math.round(n).toLocaleString();
+                }
+            }
+        },
+        tooltip: {
+            theme: 'dark',
+            y: {
+                formatter: (val) => `${Number(val).toLocaleString()} fires`
+            }
+        }
+    });
+    state.charts.trend.render();
 }
 
 // Chart 2: Province Comparison
@@ -760,8 +696,51 @@ function updateProvinceChart() {
     const sortedProvinces = Object.keys(dataMap).sort((a, b) => dataMap[b] - dataMap[a]);
     const values = sortedProvinces.map(p => dataMap[p]);
 
-    state.charts.province.updateOptions({ yaxis: { categories: sortedProvinces } });
-    state.charts.province.updateSeries([{ name: 'Fire Count', data: values }]);
+    // Destroy and recreate to guarantee category label update
+    if (state.charts.province) {
+        state.charts.province.destroy();
+        state.charts.province = null;
+    }
+
+    const provinceChartOptions = {
+        theme: { mode: 'dark' },
+        chart: {
+            foreColor: '#8b949e',
+            background: 'transparent',
+            toolbar: { show: false },
+            fontFamily: 'Inter, sans-serif',
+            type: 'bar',
+            height: '100%',
+            animations: { enabled: false }
+        },
+        grid: { borderColor: '#21262d', strokeDashArray: 4 },
+        tooltip: {
+            theme: 'dark',
+            y: { formatter: (val) => `${Number(val).toLocaleString()} fires` }
+        },
+        colors: ['#ef4444'],
+        plotOptions: { bar: { borderRadius: 4, horizontal: true, barHeight: '60%' } },
+        dataLabels: { enabled: false },
+        series: [{ name: 'Fire Count', data: values }],
+        xaxis: {
+            categories: sortedProvinces,
+            title: { text: 'Number of Fires' },
+            tickAmount: 5,
+            labels: {
+                formatter: (val) => {
+                    const n = Number(val);
+                    if (isNaN(n)) return val;
+                    return n >= 1000 ? (n / 1000).toFixed(1).replace(/\.0$/, '') + 'k' : Math.round(n).toLocaleString();
+                }
+            }
+        },
+        yaxis: {
+            labels: { maxWidth: 200, style: { fontSize: '12px' } }
+        }
+    };
+
+    state.charts.province = new ApexCharts(document.getElementById('chart-province'), provinceChartOptions);
+    state.charts.province.render();
 }
 
 // Chart 3: Intensity Heatmap Matrix (Year × FRP Bracket)
@@ -805,7 +784,59 @@ function updateHeatmapMatrix() {
         data: years.map(y => ({ x: y, y: matrix[b.label][y] }))
     }));
 
-    state.charts.matrix.updateSeries(series);
+    // Destroy and recreate to guarantee year columns update correctly
+    if (state.charts.matrix) {
+        state.charts.matrix.destroy();
+        state.charts.matrix = null;
+    }
+
+    state.charts.matrix = new ApexCharts(document.getElementById('chart-heatmap-matrix'), {
+        theme: { mode: 'dark' },
+        chart: {
+            foreColor: '#8b949e',
+            background: 'transparent',
+            toolbar: { show: false },
+            fontFamily: 'Inter, sans-serif',
+            type: 'heatmap',
+            height: '100%',
+            animations: { enabled: false }
+        },
+        grid: { borderColor: '#21262d', strokeDashArray: 4 },
+        dataLabels: { enabled: false },
+        colors: ['#f97316'],
+        plotOptions: {
+            heatmap: {
+                radius: 2,
+                enableShades: true,
+                shadeIntensity: 0.5,
+                colorScale: {
+                    ranges: [
+                        { from: 0, to: 0, color: '#161b22', name: 'No Fires' },
+                        { from: 1, to: 50, color: '#1e3a2f', name: 'Very Low (<50)' },
+                        { from: 51, to: 200, color: '#f59e0b', name: 'Low (51-200)' },
+                        { from: 201, to: 1000, color: '#f97316', name: 'Moderate (201-1000)' },
+                        { from: 1001, to: 100000, color: '#ef4444', name: 'Severe (>1000)' }
+                    ]
+                }
+            }
+        },
+        series: series,
+        xaxis: {
+            type: 'category',
+            title: { text: 'Year' },
+            labels: { rotate: -45 }
+        },
+        yaxis: {
+            title: { text: 'FRP Intensity Bracket' }
+        },
+        tooltip: {
+            theme: 'dark',
+            y: {
+                formatter: (val) => `${Number(val).toLocaleString()} fire alerts`
+            }
+        }
+    });
+    state.charts.matrix.render();
 }
 
 // Chart 4: Top 10 Districts
@@ -823,8 +854,51 @@ function updateDistrictChart() {
 
     const values = sortedDistricts.map(d => dataMap[d]);
 
-    state.charts.district.updateOptions({ yaxis: { categories: sortedDistricts } });
-    state.charts.district.updateSeries([{ name: 'Fire Count', data: values }]);
+    // Destroy and recreate to guarantee category label update
+    if (state.charts.district) {
+        state.charts.district.destroy();
+        state.charts.district = null;
+    }
+
+    const districtChartOptions = {
+        theme: { mode: 'dark' },
+        chart: {
+            foreColor: '#8b949e',
+            background: 'transparent',
+            toolbar: { show: false },
+            fontFamily: 'Inter, sans-serif',
+            type: 'bar',
+            height: '100%',
+            animations: { enabled: false }
+        },
+        grid: { borderColor: '#21262d', strokeDashArray: 4 },
+        tooltip: {
+            theme: 'dark',
+            y: { formatter: (val) => `${Number(val).toLocaleString()} fires` }
+        },
+        colors: ['#f59e0b'],
+        plotOptions: { bar: { borderRadius: 4, horizontal: true, barHeight: '70%' } },
+        dataLabels: { enabled: false },
+        series: [{ name: 'Fire Count', data: values }],
+        xaxis: {
+            categories: sortedDistricts,
+            title: { text: 'Number of Fires' },
+            tickAmount: 5,
+            labels: {
+                formatter: (val) => {
+                    const n = Number(val);
+                    if (isNaN(n)) return val;
+                    return n >= 1000 ? (n / 1000).toFixed(1).replace(/\.0$/, '') + 'k' : Math.round(n).toLocaleString();
+                }
+            }
+        },
+        yaxis: {
+            labels: { maxWidth: 200, style: { fontSize: '12px' } }
+        }
+    };
+
+    state.charts.district = new ApexCharts(document.getElementById('chart-district'), districtChartOptions);
+    state.charts.district.render();
 }
 
 // Chart 5: Confidence Breakdown
