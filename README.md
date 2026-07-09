@@ -4,7 +4,6 @@ An interactive data visualization portfolio monitoring environmental impact mark
 
 ###  Live Dashboards
 *   [**Active Fire Alerts**](https://fati-00m.github.io/Pakistan-Fire-Alerts-Dashboard/) – *historical archives of fire points in VIIRS satellite with recent satellite fire detections.*
-*   [**Deforestation**](https://fati-00m.github.io/Climate-Change-Indicators/deforestation.html) – *Visualizing canopy loss using the Hansen Global Forest Change dataset from Google Earth Engine.*
 
 ---
 
